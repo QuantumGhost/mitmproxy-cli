@@ -11,8 +11,10 @@ from mitmproxy_cli.endpoints import SCHEMA_PATH
 from mitmproxy_cli.endpoints import STATUS_PATH
 from mitmproxy_cli.models import DEFAULT_LIMIT
 from mitmproxy_cli.models import DEFAULT_MAX_BODY_BYTES
+from mitmproxy_cli.models import DEFAULT_MAX_MESSAGES
 from mitmproxy_cli.models import MAX_LIMIT
 from mitmproxy_cli.models import MAX_MAX_BODY_BYTES
+from mitmproxy_cli.models import MAX_MAX_MESSAGES
 from mitmproxy_cli.models import MAX_WAIT_SECONDS
 from mitmproxy_cli.models import ApiSchema
 from mitmproxy_cli.models import EndpointDoc
@@ -99,6 +101,17 @@ def build_schema() -> ApiSchema:
                         default="auto",
                         choices=["auto", "text", "base64", "hex", "none"],
                         description="How message bodies are encoded: auto picks text or base64.",
+                    ),
+                    ParameterDoc(
+                        name="max_messages",
+                        location="query",
+                        type="integer",
+                        required=False,
+                        default=str(DEFAULT_MAX_MESSAGES),
+                        description=(
+                            "Truncate the WebSocket and TCP/UDP message list to the newest"
+                            f" entries (0-{MAX_MAX_MESSAGES}); messages_truncated then says so."
+                        ),
                     ),
                     ParameterDoc(
                         name="max_body_bytes",

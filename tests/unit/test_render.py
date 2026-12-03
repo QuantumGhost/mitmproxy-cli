@@ -100,7 +100,7 @@ def test_render_flow_list_footer_mentions_filter() -> None:
 
 def test_render_flow_detail_http() -> None:
     text = render_flow_detail(
-        detail(tflow.tflow(resp=True), BodyFormat.AUTO, 1024), BodyFormat.AUTO
+        detail(tflow.tflow(resp=True), BodyFormat.AUTO, 1024, 200), BodyFormat.AUTO
     )
     assert "GET /path HTTP/1.1" in text
     assert "header: qvalue" in text
@@ -113,7 +113,7 @@ def test_render_flow_detail_http() -> None:
 def test_render_flow_detail_binary_body_is_replaced() -> None:
     response = http.Response.make(200, PNG, {"Content-Type": "image/png"})
     text = render_flow_detail(
-        detail(tflow.tflow(resp=response), BodyFormat.AUTO, 1024), BodyFormat.AUTO
+        detail(tflow.tflow(resp=response), BodyFormat.AUTO, 1024, 200), BodyFormat.AUTO
     )
     assert "binary body" in text
     assert "flow body" in text  # tells the agent what to run instead
@@ -124,13 +124,13 @@ def test_render_flow_detail_binary_body_with_explicit_base64_shows_bytes() -> No
 
     response = http.Response.make(200, b"\x00\x01", {"Content-Type": "image/png"})
     text = render_flow_detail(
-        detail(tflow.tflow(resp=response), BodyFormat.BASE64, 1024), BodyFormat.BASE64
+        detail(tflow.tflow(resp=response), BodyFormat.BASE64, 1024, 200), BodyFormat.BASE64
     )
     assert base64.b64encode(b"\x00\x01").decode() in text
 
 
 def test_render_flow_detail_without_response() -> None:
-    text = render_flow_detail(detail(tflow.tflow(), BodyFormat.AUTO, 1024), BodyFormat.AUTO)
+    text = render_flow_detail(detail(tflow.tflow(), BodyFormat.AUTO, 1024, 200), BodyFormat.AUTO)
     assert "[no response yet]" in text
 
 
@@ -138,16 +138,18 @@ def test_render_flow_detail_body_unavailable_and_omitted() -> None:
     streamed = tflow.tflow(resp=http.Response.make())
     assert streamed.response is not None
     streamed.response.raw_content = None
-    text = render_flow_detail(detail(streamed, BodyFormat.AUTO, 1024), BodyFormat.AUTO)
+    text = render_flow_detail(detail(streamed, BodyFormat.AUTO, 1024, 200), BodyFormat.AUTO)
     assert "mitmproxy holds no body bytes" in text
 
-    text = render_flow_detail(detail(tflow.tflow(resp=True), BodyFormat.NONE, 4), BodyFormat.NONE)
+    text = render_flow_detail(
+        detail(tflow.tflow(resp=True), BodyFormat.NONE, 4, 200), BodyFormat.NONE
+    )
     assert "[body omitted: 7 bytes]" in text
 
 
 def test_render_flow_detail_truncated() -> None:
     text = render_flow_detail(
-        detail(tflow.tflow(resp=http.Response.make(200, b"0123456789")), BodyFormat.TEXT, 4),
+        detail(tflow.tflow(resp=http.Response.make(200, b"0123456789")), BodyFormat.TEXT, 4, 200),
         BodyFormat.TEXT,
     )
     assert "0123" in text
@@ -156,7 +158,8 @@ def test_render_flow_detail_truncated() -> None:
 
 def test_render_flow_detail_error_websocket_and_streams() -> None:
     text = render_flow_detail(
-        detail(tflow.tflow(resp=True, err=True, ws=True), BodyFormat.AUTO, 1024), BodyFormat.AUTO
+        detail(tflow.tflow(resp=True, err=True, ws=True), BodyFormat.AUTO, 1024, 200),
+        BodyFormat.AUTO,
     )
     assert "Error: error" in text
     assert "--- WebSocket (3 messages, closed by server) ---" in text
@@ -165,14 +168,24 @@ def test_render_flow_detail_error_websocket_and_streams() -> None:
     assert "hello binary" in text
     assert "it's me" in text
 
-    text = render_flow_detail(detail(tflow.ttcpflow(), BodyFormat.AUTO, 1024), BodyFormat.AUTO)
+    text = render_flow_detail(detail(tflow.ttcpflow(), BodyFormat.AUTO, 1024, 200), BodyFormat.AUTO)
     assert "--- Messages (2) ---" in text
     assert "hello" in text
 
 
+def test_render_truncated_message_lists() -> None:
+    ws = render_flow_detail(
+        detail(tflow.tflow(resp=True, ws=True), BodyFormat.AUTO, 1024, 1), BodyFormat.AUTO
+    )
+    assert "--- WebSocket (3 messages, showing the newest 1, closed by server) ---" in ws
+
+    stream = render_flow_detail(detail(tflow.ttcpflow(), BodyFormat.AUTO, 1024, 1), BodyFormat.AUTO)
+    assert "--- Messages (1, showing the newest 1) ---" in stream
+
+
 def test_render_flow_detail_dns() -> None:
     text = render_flow_detail(
-        detail(tflow.tdnsflow(resp=True), BodyFormat.AUTO, 1024), BodyFormat.AUTO
+        detail(tflow.tdnsflow(resp=True), BodyFormat.AUTO, 1024, 200), BodyFormat.AUTO
     )
     assert "--- DNS request ---" in text
     assert "? dns.google A IN" in text

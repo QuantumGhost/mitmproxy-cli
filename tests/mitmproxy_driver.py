@@ -53,6 +53,7 @@ class MitmproxyProcess:
         extra_args: list[str] | None = None,
         env: Mapping[str, str] | None = None,
         with_pty: bool = False,
+        listen_host: str | None = "127.0.0.1",
     ) -> None:
         self.confdir = confdir
         self.agent_api = agent_api
@@ -65,12 +66,12 @@ class MitmproxyProcess:
             f"confdir={confdir}",
             "--set",
             f"agent_api={agent_api}",
-            "--listen-host",
-            "127.0.0.1",
             "--set",
             f"listen_port={proxy_port}",
-            *(extra_args or []),
         ]
+        if listen_host is not None:
+            args += ["--listen-host", listen_host]
+        args += list(extra_args or [])
         self.pty_master: int | None = None
         self._process: subprocess.Popen[str]
         if with_pty:

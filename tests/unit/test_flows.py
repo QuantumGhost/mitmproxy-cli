@@ -36,6 +36,10 @@ def test_format_address() -> None:
     assert format_address(("127.0.0.1", 8080)) == "127.0.0.1:8080"
     assert format_address(("::1", 443)) == "[::1]:443"
     assert format_address(("host", 0)) == "host:0"
+    # IPv6 sockets hand out 4-tuples (host, port, flowinfo, scope_id) at runtime,
+    # even though connection.Address is typed as a 2-tuple.
+    assert format_address(("::1", 443, 0, 0)) == "[::1]:443"  # type: ignore[arg-type]
+    assert format_address(("fe80::1", 8443, 0, 3)) == "[fe80::1]:8443"  # type: ignore[arg-type]
 
 
 def test_summarize_http_flow() -> None:
@@ -111,7 +115,7 @@ def test_summarize_error() -> None:
 
 
 def test_detail_http_flow() -> None:
-    d = detail(tflow.tflow(resp=True), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tflow(resp=True), BodyFormat.AUTO, 1024, 200)
     assert d.type == "http"
     assert d.duration_ms == 3000.0
     assert d.request is not None
@@ -161,7 +165,7 @@ def test_detail_http_flow() -> None:
 
 
 def test_detail_without_response() -> None:
-    d = detail(tflow.tflow(), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tflow(), BodyFormat.AUTO, 1024, 200)
     assert d.request is not None
     assert d.response is None
     assert d.duration_ms is None
@@ -169,7 +173,7 @@ def test_detail_without_response() -> None:
 
 def test_detail_error_and_trailers() -> None:
     response = tutils.tresp(trailers=http.Headers([(b"X-Trailer", b"1")]))
-    d = detail(tflow.tflow(resp=response, err=True), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tflow(resp=response, err=True), BodyFormat.AUTO, 1024, 200)
     assert d.error == ErrorView(message="error", timestamp=946681207)
     assert d.response is not None
     assert d.response.trailers == [HeaderField(name="X-Trailer", value="1")]
@@ -179,7 +183,7 @@ def test_detail_streamed_body_is_unavailable() -> None:
     f = tflow.tflow(resp=True)
     assert f.response is not None
     f.response.raw_content = None
-    d = detail(f, BodyFormat.AUTO, 1024)
+    d = detail(f, BodyFormat.AUTO, 1024, 200)
     assert d.response is not None
     assert not d.response.body.available
     assert d.response.body.value is None
@@ -188,35 +192,47 @@ def test_detail_streamed_body_is_unavailable() -> None:
 
 def test_detail_binary_body_formats() -> None:
     f = tflow.tflow(resp=http.Response.make(200, PNG, {"Content-Type": "image/png"}))
-    auto = detail(f, BodyFormat.AUTO, 4096)
+    auto = detail(f, BodyFormat.AUTO, 4096, 200)
     assert auto.response is not None
     assert auto.response.body.binary
     assert auto.response.body.encoding is BodyEncoding.BASE64
     assert base64.b64decode(auto.response.body.value or "") == PNG
 
-    truncated = detail(f, BodyFormat.BASE64, 10)
+    truncated = detail(f, BodyFormat.BASE64, 10, 200)
     assert truncated.response is not None
     assert truncated.response.body.size == len(PNG)
     assert truncated.response.body.truncated
     assert base64.b64decode(truncated.response.body.value or "") == PNG[:10]
 
-    hexed = detail(f, BodyFormat.HEX, 4)
+    hexed = detail(f, BodyFormat.HEX, 4, 200)
     assert hexed.response is not None
     assert hexed.response.body.value == PNG[:4].hex()
 
-    omitted = detail(f, BodyFormat.NONE, 4096)
+    omitted = detail(f, BodyFormat.NONE, 4096, 200)
     assert omitted.response is not None
     assert omitted.response.body.encoding is BodyEncoding.NONE
     assert omitted.response.body.value is None
     assert omitted.response.body.size == len(PNG)
 
-    text = detail(f, BodyFormat.TEXT, 4096)
+    text = detail(f, BodyFormat.TEXT, 4096, 200)
     assert text.response is not None
     assert text.response.body.encoding is BodyEncoding.TEXT
 
 
+def test_detail_ipv6_peer() -> None:
+    # A 4-tuple peername from an IPv6 connection must not break the serialization.
+    client = tflow.tclient_conn()
+    client.peername = ("::1", 51000, 0, 0)  # type: ignore[assignment]
+    server = tflow.tserver_conn()
+    server.peername = ("2001:db8::2", 443, 0, 0)  # type: ignore[assignment]
+    d = detail(tflow.tflow(client_conn=client, server_conn=server), BodyFormat.AUTO, 1024, 200)
+    assert d.client_conn.peername == "[::1]:51000"
+    assert d.server_conn.peername == "[2001:db8::2]:443"
+    assert d.model_dump_json()
+
+
 def test_detail_websocket_messages() -> None:
-    d = detail(tflow.tflow(resp=True, ws=True), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tflow(resp=True, ws=True), BodyFormat.AUTO, 1024, 200)
     assert d.websocket is not None
     assert d.websocket.message_count == 3
     assert d.websocket.closed_by_client is False
@@ -231,10 +247,42 @@ def test_detail_websocket_messages() -> None:
     assert third.body.value == "it's me"
     assert not first.dropped
     assert not first.injected
+    assert not d.websocket.messages_truncated
+
+
+def test_detail_websocket_messages_truncated() -> None:
+    d = detail(tflow.tflow(resp=True, ws=True), BodyFormat.AUTO, 1024, 2)
+    assert d.websocket is not None
+    assert d.websocket.message_count == 3
+    assert d.websocket.messages_truncated
+    # The newest two entries, with their original indexes into the full list.
+    assert [(m.index, m.body.value) for m in d.websocket.messages] == [
+        (1, "hello text"),
+        (2, "it's me"),
+    ]
+
+    none = detail(tflow.tflow(resp=True, ws=True), BodyFormat.AUTO, 1024, 0)
+    assert none.websocket is not None
+    assert none.websocket.messages == []
+    assert none.websocket.messages_truncated
+    assert none.websocket.message_count == 3
+
+
+def test_detail_stream_messages_truncated() -> None:
+    flow = tflow.ttcpflow()
+    d = detail(flow, BodyFormat.AUTO, 1024, 1)
+    assert d.messages is not None
+    assert d.messages_truncated
+    assert [(m.index, m.body.value) for m in d.messages] == [(1, "it's me")]
+
+    full = detail(flow, BodyFormat.AUTO, 1024, 200)
+    assert full.messages is not None
+    assert not full.messages_truncated
+    assert len(full.messages) == 2
 
 
 def test_detail_tcp_and_udp_messages() -> None:
-    tcp = detail(tflow.ttcpflow(), BodyFormat.AUTO, 1024)
+    tcp = detail(tflow.ttcpflow(), BodyFormat.AUTO, 1024, 200)
     assert tcp.type == "tcp"
     assert tcp.request is None
     assert tcp.response is None
@@ -245,14 +293,14 @@ def test_detail_tcp_and_udp_messages() -> None:
     ]
     assert tcp.timestamp_end == 946681206
 
-    udp = detail(tflow.tudpflow(), BodyFormat.AUTO, 1024)
+    udp = detail(tflow.tudpflow(), BodyFormat.AUTO, 1024, 200)
     assert udp.type == "udp"
     assert udp.messages is not None
     assert len(udp.messages) == 2
 
 
 def test_detail_dns_flow() -> None:
-    d = detail(tflow.tdnsflow(resp=True), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tdnsflow(resp=True), BodyFormat.AUTO, 1024, 200)
     assert d.type == "dns"
     assert d.request is None
     assert d.dns_request is not None
@@ -283,7 +331,7 @@ def test_detail_dns_record_payloads() -> None:
     )
     unknown = dns.ResourceRecord("example.com", 1234, dns_classes.IN, 60, b"\x01\x02")
     f = tflow.tdnsflow(resp=tutils.tdnsresp(answers=[https, unknown]))
-    d = detail(f, BodyFormat.AUTO, 1024)
+    d = detail(f, BodyFormat.AUTO, 1024, 200)
     assert d.dns_response is not None
     assert d.dns_response.answers[0].data == '{"target_name":"svc.example.com","priority":1}'
     assert d.dns_response.answers[1].type == "TYPE(1234)"
@@ -291,14 +339,14 @@ def test_detail_dns_record_payloads() -> None:
 
 
 def test_detail_dns_without_response() -> None:
-    d = detail(tflow.tdnsflow(), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tdnsflow(), BodyFormat.AUTO, 1024, 200)
     assert d.dns_request is not None
     assert d.dns_response is None
     assert d.timestamp_end is None
 
 
 def test_detail_unknown_flow_type() -> None:
-    d = detail(tflow.tdummyflow(), BodyFormat.AUTO, 1024)
+    d = detail(tflow.tdummyflow(), BodyFormat.AUTO, 1024, 200)
     assert d.type == "dummy"
     assert d.request is None
     assert d.response is None
@@ -308,7 +356,7 @@ def test_detail_unknown_flow_type() -> None:
 
 def test_detail_is_json_serializable_with_invalid_utf8() -> None:
     f = tflow.tflow(req=tutils.treq(path=b"/\xff\xfe"))
-    d = detail(f, BodyFormat.AUTO, 1024)
+    d = detail(f, BodyFormat.AUTO, 1024, 200)
     assert d.request is not None
     assert d.request.path == "/\ufffd\ufffd"
     assert json.loads(d.model_dump_json())["request"]["path"] == "/\ufffd\ufffd"

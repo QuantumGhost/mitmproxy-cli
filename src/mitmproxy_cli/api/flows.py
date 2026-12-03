@@ -51,10 +51,16 @@ def clean(text: str) -> str:
 
 
 def format_address(address: connection.Address | None) -> str | None:
+    """Format a peer/listen address as ``host:port``.
+
+    ``connection.Address`` is typed as a 2-tuple, but IPv6 sockets at runtime hand
+    out 4-tuples ``(host, port, flowinfo, scope_id)``; the extra members are not
+    address-relevant, so they are ignored rather than unpacked.
+    """
     if address is None:
         return None
-    host, port = address
-    host = clean(host)
+    host = clean(address[0])
+    port = address[1]
     return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
@@ -184,17 +190,24 @@ def _websocket_message_view(
 
 
 def _websocket_view(
-    data: WebSocketData, body_format: BodyFormat, max_body_bytes: int
+    data: WebSocketData, body_format: BodyFormat, max_body_bytes: int, max_messages: int
 ) -> WebSocketView:
+    total = len(data.messages)
+    kept = data.messages[max(0, total - max_messages) :]
     return WebSocketView(
-        message_count=len(data.messages),
+        message_count=total,
         closed_by_client=data.closed_by_client,
         close_code=data.close_code,
         close_reason=data.close_reason,
         timestamp_end=data.timestamp_end,
+        messages_truncated=total > max_messages,
         messages=[
-            _websocket_message_view(index, message, body_format, max_body_bytes)
-            for index, message in enumerate(data.messages)
+            # The newest entries are the ones an agent usually wants; the index
+            # stays the position in the full list so the gap stays visible.
+            _websocket_message_view(
+                total - len(kept) + position, message, body_format, max_body_bytes
+            )
+            for position, message in enumerate(kept)
         ],
     )
 
@@ -301,7 +314,9 @@ def summarize(f: flow.Flow) -> FlowSummary:
     )
 
 
-def detail(f: flow.Flow, body_format: BodyFormat, max_body_bytes: int) -> FlowDetail:
+def detail(
+    f: flow.Flow, body_format: BodyFormat, max_body_bytes: int, max_messages: int
+) -> FlowDetail:
     """Everything the addon knows about one flow."""
     request: RequestView | None = None
     response: ResponseView | None = None
@@ -309,13 +324,14 @@ def detail(f: flow.Flow, body_format: BodyFormat, max_body_bytes: int) -> FlowDe
     messages: list[StreamMessageView] | None = None
     dns_request: DnsMessageView | None = None
     dns_response: DnsMessageView | None = None
+    messages_truncated = False
 
     if isinstance(f, http.HTTPFlow):
         request = _request_view(f.request, body_format, max_body_bytes)
         if f.response is not None:
             response = _response_view(f.response, body_format, max_body_bytes)
         if f.websocket is not None:
-            websocket = _websocket_view(f.websocket, body_format, max_body_bytes)
+            websocket = _websocket_view(f.websocket, body_format, max_body_bytes, max_messages)
     elif isinstance(f, tcp.TCPFlow):  # noqa: SIM114 - mypy cannot narrow a tuple here
         messages = [
             _stream_message_view(index, message, body_format, max_body_bytes)
@@ -330,6 +346,11 @@ def detail(f: flow.Flow, body_format: BodyFormat, max_body_bytes: int) -> FlowDe
         dns_request = _dns_message_view(f.request)
         if f.response is not None:
             dns_response = _dns_message_view(f.response)
+
+    if messages is not None and len(messages) > max_messages:
+        # Keep the newest entries, preserving their indexes into the full list.
+        messages = messages[-max_messages:]
+        messages_truncated = True
 
     start = f.timestamp_start
     end = _flow_end(f)
@@ -346,6 +367,7 @@ def detail(f: flow.Flow, body_format: BodyFormat, max_body_bytes: int) -> FlowDe
         response=response,
         websocket=websocket,
         messages=messages,
+        messages_truncated=messages_truncated,
         dns_request=dns_request,
         dns_response=dns_response,
         error=(

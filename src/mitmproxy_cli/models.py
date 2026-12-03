@@ -19,6 +19,8 @@ MAX_LIMIT = 1000
 MAX_WAIT_SECONDS = 300.0
 DEFAULT_MAX_BODY_BYTES = 64 * 1024
 MAX_MAX_BODY_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_MESSAGES = 200
+MAX_MAX_MESSAGES = 10000
 
 
 class ApiModel(BaseModel):
@@ -185,6 +187,9 @@ class WebSocketView(ApiModel):
     close_code: int | None
     close_reason: str | None
     timestamp_end: float | None
+    messages_truncated: bool = Field(
+        description="True when ``messages`` holds only the last max_messages entries."
+    )
     messages: list[WebSocketMessageView]
 
 
@@ -297,6 +302,10 @@ class FlowDetail(ApiModel):
     messages: list[StreamMessageView] | None = Field(
         description="TCP and UDP messages; null for other flow types."
     )
+    messages_truncated: bool = Field(
+        default=False,
+        description="True when ``messages`` holds only the last max_messages entries.",
+    )
     dns_request: DnsMessageView | None
     dns_response: DnsMessageView | None
     error: ErrorView | None
@@ -401,6 +410,12 @@ class FlowDetailQuery(ApiModel):
 
     body: BodyFormat = BodyFormat.AUTO
     max_body_bytes: int = Field(default=DEFAULT_MAX_BODY_BYTES, ge=0, le=MAX_MAX_BODY_BYTES)
+    max_messages: int = Field(
+        default=DEFAULT_MAX_MESSAGES,
+        ge=0,
+        le=MAX_MAX_MESSAGES,
+        description="Truncate the WebSocket and TCP/UDP message list to the newest entries.",
+    )
 
 
 class FlowBodyQuery(ApiModel):

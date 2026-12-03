@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import socket
 import threading
 
 
@@ -62,6 +63,12 @@ class OriginHandler(BaseHTTPRequestHandler):
         self._send(201, b"echo:" + body, self.headers.get("Content-Type", "text/plain"))
 
 
+class _IPv6HTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer with the IPv6 address family, for `host="::1"`."""
+
+    address_family = socket.AF_INET6
+
+
 class OriginServer:
     """An origin server on an OS-chosen loopback port, running in a thread.
 
@@ -69,8 +76,12 @@ class OriginServer:
     which lets integration tests exercise TLS interception without the internet.
     """
 
-    def __init__(self, cert: Path | None = None, key: Path | None = None) -> None:
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), OriginHandler)
+    def __init__(
+        self, cert: Path | None = None, key: Path | None = None, host: str = "127.0.0.1"
+    ) -> None:
+        self._host = host
+        server_cls = _IPv6HTTPServer if ":" in host else ThreadingHTTPServer
+        self._httpd = server_cls((host, 0), OriginHandler)
         if cert is not None and key is not None:
             import ssl
 
@@ -88,7 +99,8 @@ class OriginServer:
 
     @property
     def url(self) -> str:
-        return f"{self._scheme}://127.0.0.1:{self.port}"
+        host = f"[{self._host}]" if ":" in self._host else self._host
+        return f"{self._scheme}://{host}:{self.port}"
 
     def __enter__(self) -> OriginServer:
         self._thread.start()

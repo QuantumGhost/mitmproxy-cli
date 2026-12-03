@@ -288,6 +288,67 @@ def test_http_transport(tmp_path: Path) -> None:
         process.wait_for_exit()
 
 
+def test_status_with_default_listen_host(tmp_path: Path) -> None:
+    """No --listen-host: mitmproxy binds wildcards, whose addresses carry IPv6
+    4-tuples at runtime. `status` must not fall over on them."""
+    socket_path = tmp_path / "mitmproxy.sock"
+    process = driver.MitmproxyProcess(
+        "mitmdump",
+        agent_api=f"unix://{socket_path}",
+        proxy_port=driver.free_port(),
+        confdir=tmp_path / "confdir",
+        extra_args=["-q"],
+        listen_host=None,
+    )
+    try:
+        process.wait_for_socket(socket_path)
+        status = driver.cli_model(StatusView, "status", address=str(socket_path))
+        assert status.proxy
+        for server in status.proxy:
+            for listen in server.listen:
+                host, _, port = listen.rpartition(":")
+                assert port.isdigit()
+                assert host
+    finally:
+        process.wait_for_exit()
+
+
+def test_ipv6_peer_flow_show(tmp_path: Path) -> None:
+    """An IPv6 (4-tuple) peer address must survive the whole read path."""
+    socket_path = tmp_path / "mitmproxy.sock"
+    process = driver.MitmproxyProcess(
+        "mitmdump",
+        agent_api=f"unix://{socket_path}",
+        proxy_port=driver.free_port(),
+        confdir=tmp_path / "confdir",
+        extra_args=["-q"],
+    )
+    try:
+        process.wait_for_socket(socket_path)
+        with OriginServer(host="::1") as origin:
+            assert origin.url.startswith("http://[::1]:")
+            result = driver.curl(origin.url, proxy_port=process.proxy_port)
+            assert result.stdout == "200", result.stderr
+
+        listing = driver.cli_model(FlowList, "flows", "list", address=str(socket_path))
+        assert listing.total == 1
+        flow = listing.flows[0]
+        assert flow.request is not None
+        # mitmproxy's own Request.url formatting does not bracket IPv6 hosts.
+        assert flow.request.url == f"http://::1:{origin.port}/"
+        assert flow.request.host == "::1"
+        # curl reaches the proxy over IPv4 loopback; the proxy reaches the origin over IPv6.
+        assert flow.server is not None and flow.server.startswith("[::1]:")
+
+        detail = driver.cli_model(FlowDetail, "flow", "show", flow.id, address=str(socket_path))
+        assert detail.server_conn.peername is not None
+        assert detail.server_conn.peername.startswith("[::1]:")
+        assert detail.server_conn.peername.count(":") >= 2  # bracketed, not a plain host
+        assert detail.model_dump_json()
+    finally:
+        process.wait_for_exit()
+
+
 def test_stale_socket_of_a_crashed_process_is_replaced(tmp_path: Path) -> None:
     socket_path = tmp_path / "mitmproxy.sock"
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

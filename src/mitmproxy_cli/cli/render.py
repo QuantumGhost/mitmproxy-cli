@@ -128,7 +128,10 @@ def _websocket_lines(websocket: WebSocketView, body_format: BodyFormat) -> list[
         if websocket.closed_by_client is None
         else ("closed by client" if websocket.closed_by_client else "closed by server")
     )
-    lines = [f"--- WebSocket ({websocket.message_count} messages, {closed}) ---"]
+    shown = (
+        f", showing the newest {len(websocket.messages)}" if websocket.messages_truncated else ""
+    )
+    lines = [f"--- WebSocket ({websocket.message_count} messages{shown}, {closed}) ---"]
     for message in websocket.messages:
         lines += _websocket_message_lines(message, body_format)
     return lines
@@ -143,8 +146,11 @@ def _websocket_message_lines(message: WebSocketMessageView, body_format: BodyFor
     return lines
 
 
-def _stream_lines(messages: list[StreamMessageView], body_format: BodyFormat) -> list[str]:
-    lines = [f"--- Messages ({len(messages)}) ---"]
+def _stream_lines(
+    messages: list[StreamMessageView], truncated: bool, body_format: BodyFormat
+) -> list[str]:
+    shown = f", showing the newest {len(messages)}" if truncated else ""
+    lines = [f"--- Messages ({len(messages)}{shown}) ---"]
     for message in messages:
         lines.append(f"[{message.index}] {_direction(message.from_client)}")
         lines += _body_lines(message.body, body_format)
@@ -205,7 +211,7 @@ def render_flow_detail(detail: FlowDetail, body_format: BodyFormat) -> str:
     if detail.websocket is not None:
         lines += _websocket_lines(detail.websocket, body_format)
     if detail.messages is not None:
-        lines += _stream_lines(detail.messages, body_format)
+        lines += _stream_lines(detail.messages, detail.messages_truncated, body_format)
     if detail.dns_request is not None:
         lines += _dns_lines("DNS request", detail.dns_request)
     if detail.dns_response is not None:

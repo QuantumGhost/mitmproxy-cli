@@ -56,7 +56,8 @@ from mitmproxy_cli.models import StatusView
 
 logger = logging.getLogger(__name__)
 
-_POLL_INTERVAL = 0.05
+_POLL_MIN_INTERVAL = 0.05
+_POLL_MAX_INTERVAL = 0.5
 
 
 @dataclass(slots=True)
@@ -129,6 +130,10 @@ async def _wait_for_matches(
     source: FlowSource, matches: flowfilter.TFilter, wait: float
 ) -> list[flow.Flow]:
     """Flows matching the filter, waiting up to ``wait`` seconds for the first one."""
+    # Polling runs on mitmproxy's shared event loop, so it backs off while nothing
+    # arrives: 50ms at first, doubling up to 500ms. With no traffic, the loop spends
+    # almost all of the wait asleep instead of re-scanning the flow store.
+    interval = _POLL_MIN_INTERVAL
     loop = asyncio.get_running_loop()
     deadline = loop.time() + wait
     while True:
@@ -136,7 +141,8 @@ async def _wait_for_matches(
         remaining = deadline - loop.time()
         if flows or remaining <= 0:
             return flows
-        await asyncio.sleep(min(_POLL_INTERVAL, remaining))
+        await asyncio.sleep(min(interval, remaining))
+        interval = min(interval * 2, _POLL_MAX_INTERVAL)
 
 
 class Handlers:
@@ -198,7 +204,7 @@ class Handlers:
     async def get_flow(self, request: web.Request) -> web.Response:
         query = FlowDetailQuery.model_validate(request.query)
         found = self._flow(request.match_info["flow_id"])
-        return _json_response(detail(found, query.body, query.max_body_bytes))
+        return _json_response(detail(found, query.body, query.max_body_bytes, query.max_messages))
 
     async def request_body(self, request: web.Request) -> web.Response:
         return self._body(request, MessagePart.REQUEST)

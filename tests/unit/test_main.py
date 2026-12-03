@@ -13,6 +13,7 @@ import pytest
 from mitmproxy_cli import __version__
 from mitmproxy_cli.cli.errors import ExitCode
 from mitmproxy_cli.cli.main import main
+from mitmproxy_cli.models import FlowDetail
 from tests.support import ApiHarness
 from tests.support import unix_socket_path
 
@@ -60,6 +61,13 @@ def run(args: list[str]) -> tuple[int, str, str]:
         sys.stdout, sys.stderr = old_out, old_err
     # surrogateescape keeps binary output intact for the tests that check bytes.
     return code, buffer.getvalue().decode("utf-8", "surrogateescape"), err.getvalue()
+
+
+def run_flow(*args: str) -> FlowDetail:
+    """Run `flow show` and parse its JSON output as the API model."""
+    code, out, err = run(list(args))
+    assert code == 0, err
+    return FlowDetail.model_validate_json(out)
 
 
 def test_help_and_version() -> None:
@@ -239,6 +247,38 @@ def test_socket_and_url_cannot_be_combined(api: ApiHarness) -> None:
     )
     assert code == int(ExitCode.USAGE)
     assert "cannot be combined" in err
+    assert "MITMPROXY_CLI_URL" not in err
+
+
+def test_socket_and_url_conflict_names_the_environment_variable(
+    api: ApiHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MITMPROXY_CLI_URL", f"unix://{unix_socket_path(api.address)}")
+    code, _, err = run(["--socket", "/tmp/x", "status"])
+    assert code == int(ExitCode.USAGE)
+    assert "cannot be combined" in err
+    assert "MITMPROXY_CLI_URL" in err
+
+
+def test_flow_show_truncates_message_lists(api: ApiHarness) -> None:
+    from mitmproxy.test import tflow as tflow_factory
+
+    api.source.flows.append(tflow_factory.tflow(resp=True, ws=True))
+    flow_id = api.source.flows[0].id
+
+    truncated = run_flow(*socket_args(api), "flow", "show", flow_id, "--max-messages", "1")
+    assert truncated.websocket is not None
+    assert truncated.websocket.message_count == 3
+    assert truncated.websocket.messages_truncated is True
+    assert [message.index for message in truncated.websocket.messages] == [2]
+
+    full = run_flow(*socket_args(api), "flow", "show", flow_id)
+    assert full.websocket is not None
+    assert len(full.websocket.messages) == 3
+    assert not full.websocket.messages_truncated
+
+    code, _, _ = run([*socket_args(api), "flow", "show", flow_id, "--max-messages", "-1"])
+    assert code == int(ExitCode.USAGE)
 
 
 def test_missing_flow_exits_not_found(api: ApiHarness) -> None:

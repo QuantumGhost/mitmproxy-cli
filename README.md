@@ -57,6 +57,13 @@ the socket is removed. Binding a non-loopback HTTP address logs a warning: the
 API has no authentication, so anything that can reach it can read the captured
 traffic.
 
+One memory note: `mitmdump` on its own does not keep flows around, so the addon
+installs mitmproxy's `View` addon in that frontend — captured flows then stay in
+memory for the API to read, exactly as the tui and mitmweb already do. To bound
+that memory on long-running captures, restrict what is stored with
+`--set view_filter=<filter expression>` on the mitmproxy side; the API always
+reports the active `view_filter` in `status`.
+
 ## The CLI
 
 ```text
@@ -75,7 +82,7 @@ mitmproxy-cli [GLOBAL OPTIONS] COMMAND [ARGS]...
 | Command | Purpose |
 | --- | --- |
 | `status` | Proxy, API and flow store status. |
-| `flows list` | List captured flows, with mitmproxy filter expressions, paging, ordering and `--wait` for the first match. |
+| `flows list` | List captured flows, with mitmproxy filter expressions, paging, ordering and `--wait` for the first match. Default order is oldest first; use `--order desc` when the newest traffic matters. |
 | `flow show FLOW_ID` | One flow in full: request, response, connections, timings, WebSocket / TCP / UDP / DNS messages. |
 | `flow body FLOW_ID` | One body as bytes, written to stdout or a file. |
 | `commands` | A machine-readable description of the whole CLI: every command, option, output, example and exit code. |
@@ -125,6 +132,9 @@ $ mitmproxy-cli flow body 5aa1da6d-... > body.bin
 - `text` / `base64` / `hex`: force one encoding; `none`: omit bodies (metadata stays).
 - `--max-body-bytes N` truncates long bodies; the body then reports `"truncated": true`
   and its full `size`.
+- `--max-messages N` (default 200) keeps only the newest WebSocket and TCP/UDP
+  messages, so a long-lived stream cannot blow up the output;
+  `"messages_truncated": true` and the message indexes show what was left out.
 
 `flow body` writes one body as raw bytes instead:
 
@@ -150,7 +160,11 @@ Text is decoded with the charset the headers declare; without one,
 | 6 | The API answered with an error or an unexpected response. |
 | 7 | The API did not answer in time. |
 
-Failures are JSON on stderr in JSON mode, plain text otherwise.
+Failures are reported on stderr: in JSON mode as a JSON object
+(`{"error": {"code": ..., "message": ..., "exit_code": ...}}`), otherwise as plain
+text. Command line usage errors (exit code 2: unknown command, missing argument,
+invalid value) are the exception — they come from the argument parser itself and
+are plain text in both modes.
 
 ## The HTTP API
 

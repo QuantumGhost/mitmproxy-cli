@@ -40,8 +40,10 @@ from mitmproxy_cli.cli.render import render_schema
 from mitmproxy_cli.cli.render import render_status
 from mitmproxy_cli.models import DEFAULT_LIMIT
 from mitmproxy_cli.models import DEFAULT_MAX_BODY_BYTES
+from mitmproxy_cli.models import DEFAULT_MAX_MESSAGES
 from mitmproxy_cli.models import MAX_LIMIT
 from mitmproxy_cli.models import MAX_MAX_BODY_BYTES
+from mitmproxy_cli.models import MAX_MAX_MESSAGES
 from mitmproxy_cli.models import MAX_WAIT_SECONDS
 from mitmproxy_cli.models import ApiModel
 from mitmproxy_cli.models import BodyFormat
@@ -76,7 +78,13 @@ def _choices(values: type[StrEnum]) -> list[str]:
 
 def _resolve_address(socket_path: Path | None, url: str | None) -> ApiAddress:
     if socket_path is not None and url is not None:
-        raise click.UsageError("--socket and --url cannot be combined")
+        from_environment = click.get_current_context().get_parameter_source("url")
+        hint = (
+            " (note: --url here comes from the MITMPROXY_CLI_URL environment variable)"
+            if from_environment is click.core.ParameterSource.ENVIRONMENT
+            else ""
+        )
+        raise click.UsageError(f"--socket and --url cannot be combined{hint}")
     if socket_path is not None:
         return UnixAddress(socket_path.expanduser())
     if url is not None:
@@ -226,8 +234,9 @@ def flows() -> None:
     "--filter",
     "filter_expr",
     metavar="EXPR",
-    help="Only list flows matching this mitmproxy filter expression, "
-    "e.g. '~m POST & ~u example.com'.",
+    help="Only list flows matching this mitmproxy filter expression; combine terms with '&'. "
+    "Common terms: ~m METHOD, ~u URL substring, ~c STATUS, ~t CONTENT-TYPE, "
+    "~b BODY substring, ~http / ~tcp / ~udp / ~dns for the flow type.",
 )
 @click.option(
     "-n",
@@ -249,7 +258,8 @@ def flows() -> None:
     type=click.Choice(_choices(SortOrder)),
     default=SortOrder.ASC.value,
     show_default=True,
-    help="Sort by creation time: asc is oldest first, desc newest first.",
+    help="Sort by creation time. Default asc is oldest first, so indexes grow as flows "
+    "arrive; use desc when the newest traffic matters.",
 )
 @click.option(
     "--wait",
@@ -293,8 +303,9 @@ def flow() -> None:
     help="Show one flow: request, response, connections, timings and messages.",
     output="A JSON object with the full request and response (headers, trailers, body), both "
     "connections, timings, error, and WebSocket or TCP/UDP messages. Bodies are encoded as "
-    "described by --body-format. With --output text: a readable request/response dump in "
-    "which binary bodies are replaced by a placeholder.",
+    "described by --body-format and truncated after --max-body-bytes; message lists keep only "
+    "the newest --max-messages entries. With --output text: a readable request/response dump "
+    "in which binary bodies are replaced by a placeholder.",
     examples=(
         "mitmproxy-cli flow show 5a0c1f7e-3b2d-4c9a-9f0e-2b7c8d1a6e34",
         "mitmproxy-cli flow show 5a0c1f7e-3b2d-4c9a-9f0e-2b7c8d1a6e34 --body-format base64",
@@ -317,12 +328,21 @@ def flow() -> None:
     show_default=True,
     help="Truncate every body value after this many bytes; 'truncated' then says so.",
 )
+@click.option(
+    "--max-messages",
+    type=click.IntRange(0, MAX_MAX_MESSAGES),
+    default=DEFAULT_MAX_MESSAGES,
+    show_default=True,
+    help="Keep only the newest WebSocket and TCP/UDP messages; 'messages_truncated' then says so.",
+)
 @click.pass_context
 @_handle_errors
-def flow_show(ctx: click.Context, flow_id: str, body_format: str, max_body_bytes: int) -> None:
+def flow_show(
+    ctx: click.Context, flow_id: str, body_format: str, max_body_bytes: int, max_messages: int
+) -> None:
     context = ctx.ensure_object(CliContext)
     chosen = BodyFormat(body_format)
-    query = FlowDetailQuery(body=chosen, max_body_bytes=max_body_bytes)
+    query = FlowDetailQuery(body=chosen, max_body_bytes=max_body_bytes, max_messages=max_messages)
     with ApiClient(context.address, context.timeout) as client:
         result = client.get_flow(flow_id, query)
     _emit(context, result, lambda model: render_flow_detail(model, chosen))
