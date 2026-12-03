@@ -111,6 +111,7 @@ def build_schema() -> ApiSchema:
                         description=(
                             "Truncate the WebSocket and TCP/UDP message list to the newest"
                             f" entries (0-{MAX_MAX_MESSAGES}); messages_truncated then says so."
+                            " 0 returns no messages at all."
                         ),
                     ),
                     ParameterDoc(

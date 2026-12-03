@@ -414,7 +414,10 @@ class FlowDetailQuery(ApiModel):
         default=DEFAULT_MAX_MESSAGES,
         ge=0,
         le=MAX_MAX_MESSAGES,
-        description="Truncate the WebSocket and TCP/UDP message list to the newest entries.",
+        description=(
+            "Truncate the WebSocket and TCP/UDP message list to the newest entries; "
+            "0 returns no messages at all, only the count and messages_truncated."
+        ),
     )
 
 

@@ -333,7 +333,8 @@ def flow() -> None:
     type=click.IntRange(0, MAX_MAX_MESSAGES),
     default=DEFAULT_MAX_MESSAGES,
     show_default=True,
-    help="Keep only the newest WebSocket and TCP/UDP messages; 'messages_truncated' then says so.",
+    help="Keep only the newest WebSocket and TCP/UDP messages; 'messages_truncated' "
+    "then says so. 0 returns no messages at all.",
 )
 @click.pass_context
 @_handle_errors

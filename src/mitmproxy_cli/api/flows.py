@@ -349,7 +349,9 @@ def detail(
 
     if messages is not None and len(messages) > max_messages:
         # Keep the newest entries, preserving their indexes into the full list.
-        messages = messages[-max_messages:]
+        # `[-0:]` would be the whole list, so 0 is handled explicitly: no messages,
+        # only the count and the truncated flag remain.
+        messages = messages[-max_messages:] if max_messages > 0 else []
         messages_truncated = True
 
     start = f.timestamp_start

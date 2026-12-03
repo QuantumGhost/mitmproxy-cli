@@ -275,6 +275,11 @@ def test_detail_stream_messages_truncated() -> None:
     assert d.messages_truncated
     assert [(m.index, m.body.value) for m in d.messages] == [(1, "it's me")]
 
+    # 0 means no messages at all — `[-0:]` must not return the whole list.
+    none = detail(flow, BodyFormat.AUTO, 1024, 0)
+    assert none.messages == []
+    assert none.messages_truncated
+
     full = detail(flow, BodyFormat.AUTO, 1024, 200)
     assert full.messages is not None
     assert not full.messages_truncated
