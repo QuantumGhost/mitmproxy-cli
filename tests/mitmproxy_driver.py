@@ -1,0 +1,224 @@
+"""Helpers for driving real mitmproxy processes and the CLI in tests."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from typing import TypeVar
+
+from mitmproxy_cli.cli.main import main as cli_main
+from mitmproxy_cli.models import ApiModel
+
+ROOT = Path(__file__).resolve().parent.parent
+VENV_BIN = Path(sys.executable).parent  # keep the venv symlink, do not resolve it
+ADDON_PATH = ROOT / "src" / "mitmproxy_cli" / "addon.py"
+STARTUP_TIMEOUT = 15.0
+
+
+def clean_environment(**overrides: str) -> dict[str, str]:
+    """The test process environment, without proxy settings that would distort results."""
+    env = {key: value for key, value in os.environ.items() if "_proxy" not in key.lower()}
+    env.update(overrides)
+    return env
+
+
+def free_port() -> int:
+    """A TCP port the OS is currently not handing out."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+class MitmproxyProcess:
+    """A mitmproxy frontend (mitmdump, mitmweb, mitmproxy) with the addon loaded.
+
+    Takes care of the temporary confdir and of shutting the process down again,
+    whatever the test did to it.
+    """
+
+    def __init__(
+        self,
+        frontend: str,
+        *,
+        agent_api: str,
+        proxy_port: int,
+        confdir: Path,
+        extra_args: list[str] | None = None,
+        env: Mapping[str, str] | None = None,
+        with_pty: bool = False,
+    ) -> None:
+        self.confdir = confdir
+        self.agent_api = agent_api
+        self.proxy_port = proxy_port
+        args: list[str] = [
+            str(VENV_BIN / frontend),
+            "-s",
+            str(ADDON_PATH),
+            "--set",
+            f"confdir={confdir}",
+            "--set",
+            f"agent_api={agent_api}",
+            "--listen-host",
+            "127.0.0.1",
+            "--set",
+            f"listen_port={proxy_port}",
+            *(extra_args or []),
+        ]
+        self.pty_master: int | None = None
+        self._process: subprocess.Popen[str]
+        if with_pty:
+            import fcntl
+            import pty
+            import struct
+            import termios
+
+            self.pty_master, slave = pty.openpty()
+            # A real terminal size; urwid refuses to start on a 0x0 pty.
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+            self._process = subprocess.Popen(
+                args,
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                text=True,
+                env=dict(env or clean_environment(TERM="xterm-256color")),
+                close_fds=True,
+            )
+            os.close(slave)
+        else:
+            self._process = subprocess.Popen(
+                args,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                env=dict(env or clean_environment()),
+            )
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    def poll(self) -> int | None:
+        """The process exit code, or None while it is still running."""
+        return self._process.poll()
+
+    def kill(self) -> None:
+        self._process.kill()
+        self._process.wait(timeout=10)
+
+    def ca_cert(self) -> Path:
+        """The temporary CA mitmproxy generates in the test confdir."""
+        return self.confdir / "mitmproxy-ca-cert.pem"
+
+    def wait_for_socket(self, path: Path, timeout: float = STARTUP_TIMEOUT) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                raise AssertionError(f"mitmproxy exited early:\n{self.collect_output()}")
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            probe.settimeout(0.2)
+            try:
+                probe.connect(str(path))
+            except OSError:
+                pass
+            else:
+                probe.close()
+                return
+            finally:
+                probe.close()
+            time.sleep(0.05)
+        raise AssertionError(f"agent socket {path} did not come up within {timeout:g}s")
+
+    def wait_for_exit(self, timeout: float = STARTUP_TIMEOUT) -> str:
+        """Stop the process and return its combined output."""
+        if self.pty_master is None:
+            self._process.send_signal(signal.SIGINT)
+        try:
+            self._process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait(timeout=timeout)
+        output = self.collect_output()
+        if self.pty_master is not None:
+            os.close(self.pty_master)
+        shutil.rmtree(self.confdir, ignore_errors=True)
+        return output
+
+    def collect_output(self) -> str:
+        if self._process.stdout is None:
+            return ""
+        try:
+            return self._process.stdout.read() or ""
+        except (OSError, ValueError):
+            return ""
+
+    def write_pty(self, data: bytes) -> None:
+        assert self.pty_master is not None
+        os.write(self.pty_master, data)
+
+
+def curl(*args: str, proxy_port: int, ca: Path | None = None) -> subprocess.CompletedProcess[str]:
+    """Drive traffic through the proxy the way an external client would."""
+    command = [
+        "curl",
+        "-sS",
+        "-o",
+        "/dev/null",
+        "-w",
+        "%{http_code}",
+        "-x",
+        f"http://127.0.0.1:{proxy_port}",
+    ]
+    if ca is not None:
+        command += ["--cacert", str(ca)]
+    command += list(args)
+    return subprocess.run(
+        command, capture_output=True, text=True, timeout=30, env=clean_environment()
+    )
+
+
+def cli(*args: str, address: str | None = None) -> tuple[int, str, str]:
+    """Run the real CLI entry point as a subprocess would."""
+    import io
+
+    old_stdout, old_stderr = sys.stdout, sys.stderr
+    raw = io.BytesIO()
+    out_wrapper = io.TextIOWrapper(raw, encoding="utf-8")
+    err_buffer = io.StringIO()
+    argv = list(args)
+    if address is not None:
+        argv = _address_args(address) + argv
+    sys.stdout, sys.stderr = out_wrapper, err_buffer
+    try:
+        code = cli_main(argv)
+    finally:
+        out_wrapper.flush()
+        sys.stdout, sys.stderr = old_stdout, old_stderr
+    # surrogateescape keeps binary output intact for the tests that check bytes.
+    return code, raw.getvalue().decode("utf-8", "surrogateescape"), err_buffer.getvalue()
+
+
+def _address_args(address: str) -> list[str]:
+    if address.startswith("http://"):
+        return ["--url", address]
+    return ["--socket", address]
+
+
+ParsedModel = TypeVar("ParsedModel", bound=ApiModel)
+
+
+def cli_model[ParsedModel: ApiModel](
+    model: type[ParsedModel], *args: str, address: str | None = None
+) -> ParsedModel:
+    """Run a CLI command and parse its JSON output as one of the API models."""
+    code, out, err = cli(*args, address=address)
+    assert code == 0, f"cli {args} failed: {err}"
+    return model.model_validate_json(out)
