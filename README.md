@@ -32,13 +32,13 @@ The addon and the CLI live in the same environment: `mitmdump`, `mitmweb`,
 Point mitmproxy at the addon script, exactly as with any `-s` addon:
 
 ```bash
-mitmproxy -s .venv/lib/python3.13/site-packages/mitmproxy_cli/addon.py
-mitmweb   -s .venv/lib/python3.13/site-packages/mitmproxy_cli/addon.py
-mitmdump  -s .venv/lib/python3.13/site-packages/mitmproxy_cli/addon.py
+mitmproxy -s src/mitmproxy_cli/addon.py
+mitmweb   -s src/mitmproxy_cli/addon.py
+mitmdump  -s src/mitmproxy_cli/addon.py
 ```
 
 (Any path works as long as the `mitmproxy_cli` package is importable; the one
-above is where `uv sync` puts it.)
+above is the in-repository source, which `uv sync` installs as editable.)
 
 The addon adds one mitmproxy option:
 

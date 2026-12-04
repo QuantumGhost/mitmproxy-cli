@@ -150,8 +150,10 @@ class AgentApiAddon:
         if isinstance(bound, HttpAddress) and self._token is None:
             # The HTTP transport has no file-system protection, so it refuses to
             # serve unauthenticated: generate a token and hand it to the user.
-            # ALERT keeps the message visible even under mitmproxy -q, in the
-            # terminal scrollback of mitmdump/mitmweb and in the tui log pane.
+            # ALERT is visible at the default termlog_verbosity, in the terminal
+            # scrollback of mitmdump/mitmweb and in the tui log pane;
+            # `mitmproxy -q` filters it out, so configure agent_api_token
+            # explicitly when running quiet.
             self._token = secrets.token_urlsafe(GENERATED_TOKEN_LENGTH)
             logger.log(
                 ALERT,
