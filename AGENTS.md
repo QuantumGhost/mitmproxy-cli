@@ -1,29 +1,97 @@
 # AGENTS.md
 
-This project is a mitmproxy-based CLI designed for AI agents. Commands should be discoverable, runnable unattended, and easy to consume programmatically.
+mitmproxy-cli is a mitmproxy addon plus a CLI that exposes captured flows to AI
+agents: the addon (`src/mitmproxy_cli/api/`, loaded with `-s`) serves a local
+HTTP API over a unix socket or TCP, and `mitmproxy-cli` reads it. Commands must
+be discoverable, runnable unattended, and easy to consume programmatically.
 
-This guide applies throughout the repository. Before editing files in a subdirectory, check for a more specific `AGENTS.md`. Work within the scope the user explicitly requests.
+This guide applies throughout the repository. Before editing files in a
+subdirectory, check for a more specific `AGENTS.md`. Work within the scope the
+user explicitly requests.
 
-## Development Conventions
+## Project layout
 
-- Review the existing entry points, configuration, and tests before deciding where to implement a change. Reuse existing argument parsing, configuration, and output logic. Avoid introducing a general-purpose framework for a single command.
-- Command entry points parse arguments, validate inputs, and present results. Keep independently testable logic separate from mitmproxy startup, event callbacks, and shutdown.
-- Prefer mitmproxy's built-in options, filters, and flow APIs. When managing proxy processes, listening ports, or temporary files, handle cleanup on normal exit, startup failure, and interruption.
+- `src/mitmproxy_cli/api/` — the mitmproxy addon: option handling (`addon.py`),
+  HTTP server (`server.py`), routes (`app.py`, `flows.py`, `bodies.py`),
+  flow store access (`store.py`), pydantic request/response models
+  (`schema.py`), shared paths (`../endpoints.py`).
+- `src/mitmproxy_cli/cli/` — the `mitmproxy-cli` entry point: click commands
+  (`main.py`), transport client (`client.py`), manifest of commands
+  (`manifest.py`), text rendering (`render.py`), exit codes and error mapping
+  (`errors.py`).
+- `src/mitmproxy_cli/models.py` — shared pydantic serialization models.
+- `tests/unit/`, `tests/integration/` — unit tests and integration tests that
+  drive real mitmdump / mitmweb / tui processes (marker `integration`).
 
-## CLI Interface
+## Development conventions
 
-- Design commands for non-interactive execution. Accept inputs through documented arguments, flags, files, or `stdin` as appropriate. Return a nonzero exit code when required input is missing or invalid.
-- Treat subcommands, arguments, defaults, exit codes, and machine-readable output as compatibility contracts. Describe required inputs and output formats in command help, and update help and usage examples when behavior changes.
-- Write command results to `stdout` and diagnostics to `stderr`. Default to JSON for commands that return structured data. Keep JSON fields and types stable and ensure `stdout` can be parsed directly.
-- Identify the relevant argument, setting, or resource in error messages. Keep tokens, cookies, and private keys out of logs and error messages.
+- Manage dependencies with `uv` (`pyproject.toml` + `uv.lock`, venv in
+  `.venv/`). Do not use pip or other package managers. If PyPI is unreachable,
+  export `http_proxy=http://127.0.0.1:1092 https_proxy=http://127.0.0.1:1092`.
+- Review existing entry points, options, and tests before deciding where to
+  implement a change. Reuse the existing argument parsing, models, and output
+  logic. Do not introduce a general-purpose framework for a single command.
+- Internal data structures are dataclasses; everything that crosses the wire
+  (API requests/responses, CLI output) uses pydantic models. Do not use
+  `dict` as a general-purpose data structure or `Any`/`object` to bypass
+  typing (upstream untyped calls have targeted mypy overrides in
+  `pyproject.toml`).
+- Prefer mature third-party libraries over hand-rolling (e.g. charset detection
+  via `charset-normalizer`, HTTP client via `httpx`).
+- Command entry points parse arguments, validate inputs, and present results.
+  Keep independently testable logic separate from mitmproxy startup, event
+  callbacks, and shutdown. Handle cleanup of sockets, processes, and temporary
+  files on normal exit, startup failure, and interruption.
+- mitmproxy addresses can be 2-tuples or 4-tuples (IPv6); handle both when
+  unpacking.
+
+## CLI and API contract
+
+- Design for non-interactive execution. Accept inputs through documented
+  arguments, flags, and environment variables. Return a nonzero exit code when
+  required input is missing or invalid.
+- Subcommands, arguments, defaults, exit codes, JSON fields, and their types
+  are compatibility contracts. Update command help, the `commands` manifest,
+  the API `schema` endpoint, and the README when behavior changes; the
+  manifest is derived from the click definitions so it must not drift.
+- Results go to `stdout` (JSON by default, `--output text` for quick reading);
+  diagnostics go to `stderr`. Exit 2 (parser usage errors) is click's plain
+  text; application errors are JSON. Keep `stdout` directly parseable.
+- Binary bodies must not flood agent context: JSON embeds bodies only when
+  requested (`--body-format`), with `size`, `binary`, `truncated` metadata;
+  message lists are capped (`--max-messages`, default 200, `0` means none).
+- Identify the relevant argument, setting, or resource in error messages.
+  Keep tokens, cookies, and private keys out of logs and error messages.
 
 ## OpenSpec
 
-- The [project specifications](openspec/specs/) describe current behavior. The [changes directory](openspec/changes/) contains proposals, designs, and tasks. The [project configuration](openspec/config.yaml) defines the workflow.
-- If there is a corresponding OpenSpec change, read its specifications and tasks before implementing it. Update the relevant artifacts when behavior changes during implementation, and check off tasks after verifying them.
-- From the repository root, run `openspec list` to see current changes or `openspec validate <change-id> --strict` to validate a specific change.
+- The [project specifications](openspec/specs/) describe current behavior
+  (capabilities: `agent-api`, `agent-cli`). The [changes
+  directory](openspec/changes/) contains proposals, designs, and tasks. The
+  [project configuration](openspec/config.yaml) defines the workflow.
+- If there is a corresponding OpenSpec change, read its specifications and
+  tasks before implementing it. Update the relevant artifacts when behavior
+  changes during implementation, and check off tasks after verifying them.
+- From the repository root, run `openspec list` to see current changes or
+  `openspec validate <change-id> --strict` to validate a specific change.
 
 ## Verification
 
-- Prefer checks that directly exercise the change. Invoke the public CLI entry point non-interactively and verify arguments, output parsing, and exit codes, including affected failure paths.
-- Prefer local test services, temporary directories, and synthetic traffic for proxy integration tests. Keep tests independent and release resources when they finish.
+Run from the repository root before committing:
+
+```bash
+uv run ruff check
+uv run mypy            # strict; coverage gate is enforced by pytest below
+uv run pytest --cov    # fails below 90% total coverage
+```
+
+- Prefer checks that directly exercise the change. Invoke `mitmproxy-cli`
+  non-interactively and verify arguments, output parsing, and exit codes,
+  including affected failure paths.
+- Integration tests must run against real mitmproxy frontends (mitmdump,
+  mitmweb, tui under a pty) using temporary config dirs; HTTPS tests use the
+  temporary CA (`<confdir>/mitmproxy-ca-cert.pem`) as the trust root. Tests
+  must be independent and release processes, sockets, and temp dirs when they
+  finish.
+- When adding behavior, add the test next to the feature it covers and keep the
+  coverage gate green.
