@@ -14,6 +14,9 @@ from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
 
+TOKEN_SCHEME = "mitmproxy-"
+"""The agent API's bearer tokens are ``Authorization: Bearer mitmproxy-<psk>``."""
+
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 1000
 MAX_WAIT_SECONDS = 300.0
@@ -82,6 +85,7 @@ class ErrorCode(StrEnum):
     INVALID_PARAMETER = "invalid_parameter"
     UNSUPPORTED_FLOW_TYPE = "unsupported_flow_type"
     FLOW_STORE_UNAVAILABLE = "flow_store_unavailable"
+    UNAUTHORIZED = "unauthorized"
     INTERNAL_ERROR = "internal_error"
 
 
@@ -353,6 +357,12 @@ class StatusView(ApiModel):
         description="Number of captured flows; null when the flow store is unavailable."
     )
     view_filter: str | None = Field(description="Filter the mitmproxy UI currently applies.")
+    store_streamed_bodies: bool = Field(
+        description=(
+            "mitmproxy's store_streamed_bodies option: with it off, bodies that were streamed"
+            " through are not stored and cannot be read."
+        )
+    )
 
 
 class ErrorBody(ApiModel):

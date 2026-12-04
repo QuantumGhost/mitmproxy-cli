@@ -33,6 +33,7 @@ def make_status(**overrides: object) -> StatusView:
         "proxy": [],
         "flow_count": None,
         "view_filter": None,
+        "store_streamed_bodies": False,
     }
     values.update(overrides)
     return StatusView.model_validate(values)
@@ -53,6 +54,7 @@ def test_render_status_with_everything() -> None:
         proxy=[ProxyServerView(mode="regular", listen=["127.0.0.1:8080"])],
         flow_count=7,
         view_filter="~u example.com",
+        store_streamed_bodies=True,
     )
     text = render_status(status)
     assert "API:    unix /tmp/x.sock" in text

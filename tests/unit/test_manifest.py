@@ -52,12 +52,13 @@ def test_manifest_documents_every_command_option() -> None:
 def test_manifest_documents_global_options_and_environment() -> None:
     manifest = build_manifest(cli)
     names = {name for option in manifest.global_options for name in option.names}
-    assert {"--socket", "--url", "-o", "--output", "--timeout"} <= names
+    assert {"--socket", "--url", "--token", "-o", "--output", "--timeout"} <= names
 
     environment = {var.name for var in manifest.environment}
     assert environment == {
         "MITMPROXY_CLI_SOCKET",
         "MITMPROXY_CLI_URL",
+        "MITMPROXY_CLI_TOKEN",
         "MITMPROXY_CLI_OUTPUT",
         "MITMPROXY_CLI_TIMEOUT",
     }

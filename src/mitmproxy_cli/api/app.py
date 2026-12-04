@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from dataclasses import field
+import hmac
 import logging
 import os
 import time
@@ -40,6 +41,7 @@ from mitmproxy_cli.endpoints import RESPONSE_BODY_PATH
 from mitmproxy_cli.endpoints import SCHEMA_PATH
 from mitmproxy_cli.endpoints import STATUS_PATH
 from mitmproxy_cli.endpoints import VERSION_HEADER
+from mitmproxy_cli.models import TOKEN_SCHEME
 from mitmproxy_cli.models import ApiAddressView
 from mitmproxy_cli.models import ApiError
 from mitmproxy_cli.models import ApiModel
@@ -60,6 +62,14 @@ _POLL_MIN_INTERVAL = 0.05
 _POLL_MAX_INTERVAL = 0.5
 
 
+TOKEN_HINT = (
+    "this agent API requires a token: pass it to the CLI with --token or the"
+    " MITMPROXY_CLI_TOKEN environment variable; the token is set (and, when it was"
+    " not configured, randomly generated and logged) via mitmproxy's"
+    " agent_api_token option at startup"
+)
+
+
 @dataclass(slots=True)
 class ApiContext:
     """What the handlers need from the surrounding mitmproxy process."""
@@ -67,6 +77,10 @@ class ApiContext:
     flows: Callable[[], FlowSource | None]
     proxy_servers: Callable[[], list[ProxyServerView]]
     view_filter: Callable[[], str | None]
+    store_streamed_bodies: Callable[[], bool]
+    """mitmproxy's store_streamed_bodies option, reported in status."""
+    auth: Callable[[], str | None]
+    """The expected PSK, or None when the API accepts unauthenticated requests."""
     started_at: float = field(default_factory=time.time)
     address: ApiAddress | None = None
     """The address in use; set by the addon once the server is bound."""
@@ -97,10 +111,22 @@ def _validation_error(exc: ValidationError) -> ApiError:
     )
 
 
+def authorized(request: web.Request, psk: str | None) -> bool:
+    """Whether the request carries the right bearer token; True without a PSK."""
+    if psk is None:
+        return True
+    header = request.headers.get("Authorization", "")
+    expected = f"Bearer {TOKEN_SCHEME}{psk}"
+    # Constant-time comparison: the token is a shared secret.
+    return hmac.compare_digest(header.encode("utf-8"), expected.encode("utf-8"))
+
+
 @web.middleware
 async def error_middleware(request: web.Request, handler: Handler) -> web.StreamResponse:
     """Answer every failure as JSON and stamp the API version on every response."""
     try:
+        if not authorized(request, request.app[CONTEXT_KEY].auth()):
+            raise errors.unauthorized(TOKEN_HINT)
         response = await handler(request)
     except errors.ApiFault as fault:
         response = _json_response(fault.to_model(), fault.status)
@@ -176,6 +202,7 @@ class Handlers:
                 proxy=self._context.proxy_servers(),
                 flow_count=source.count() if source is not None else None,
                 view_filter=self._context.view_filter(),
+                store_streamed_bodies=self._context.store_streamed_bodies(),
             )
         )
 
@@ -242,10 +269,14 @@ class Handlers:
         raise errors.no_such_endpoint(request.method, request.path)
 
 
+CONTEXT_KEY = web.AppKey[ApiContext]("mitmproxy_cli.context")
+
+
 def create_app(context: ApiContext) -> web.Application:
     """Build the aiohttp application; ``context`` supplies the live mitmproxy state."""
     handlers = Handlers(context)
     app = web.Application(middlewares=[error_middleware])
+    app[CONTEXT_KEY] = context
     app.router.add_get(STATUS_PATH, handlers.status)
     app.router.add_get(FLOWS_PATH, handlers.list_flows)
     app.router.add_get(FLOW_PATH, handlers.get_flow)

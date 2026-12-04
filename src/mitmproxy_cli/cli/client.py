@@ -17,6 +17,7 @@ from mitmproxy_cli.addressing import HttpAddress
 from mitmproxy_cli.addressing import UnixAddress
 from mitmproxy_cli.cli.errors import CliError
 from mitmproxy_cli.cli.errors import ExitCode
+from mitmproxy_cli.models import TOKEN_SCHEME
 from mitmproxy_cli.models import ApiError
 from mitmproxy_cli.models import ApiModel
 from mitmproxy_cli.models import ApiSchema
@@ -36,6 +37,7 @@ M = TypeVar("M", bound=ApiModel)
 
 _EXIT_CODES: dict[ErrorCode, ExitCode] = {
     ErrorCode.NOT_FOUND: ExitCode.NOT_FOUND,
+    ErrorCode.UNAUTHORIZED: ExitCode.UNAUTHORIZED,
     ErrorCode.NO_RESPONSE: ExitCode.NOT_FOUND,
     ErrorCode.BODY_UNAVAILABLE: ExitCode.NOT_FOUND,
     ErrorCode.INVALID_FILTER: ExitCode.INVALID_REQUEST,
@@ -46,21 +48,26 @@ _EXIT_CODES: dict[ErrorCode, ExitCode] = {
 class ApiClient:
     """Talks to one agent API endpoint; use it as a context manager."""
 
-    def __init__(self, address: ApiAddress, timeout: float = DEFAULT_TIMEOUT) -> None:
+    def __init__(
+        self, address: ApiAddress, token: str | None = None, timeout: float = DEFAULT_TIMEOUT
+    ) -> None:
         self._timeout = timeout
+        headers = {"User-Agent": USER_AGENT}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {TOKEN_SCHEME}{token}"
         if isinstance(address, UnixAddress):
             # The host part is ignored for Unix sockets but has to be a valid URL.
             self._client = httpx.Client(
                 transport=httpx.HTTPTransport(uds=str(address.path)),
                 base_url="http://mitmproxy",
                 timeout=timeout,
-                headers={"User-Agent": USER_AGENT},
+                headers=headers,
             )
         elif isinstance(address, HttpAddress):
             self._client = httpx.Client(
                 base_url=str(address),
                 timeout=timeout,
-                headers={"User-Agent": USER_AGENT},
+                headers=headers,
             )
         else:  # pragma: no cover - ApiAddress has no other members
             raise TypeError(f"unsupported address: {address!r}")

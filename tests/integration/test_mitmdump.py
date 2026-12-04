@@ -254,7 +254,20 @@ def test_second_instance_refuses_the_same_socket(tmp_path: Path) -> None:
         first.wait_for_exit()
 
 
-def test_http_transport(tmp_path: Path) -> None:
+def _wait_for_http_port(port: int, timeout: float = 15.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return
+        except OSError:
+            time.sleep(0.1)
+    raise AssertionError(f"http agent API on port {port} did not come up")
+
+
+def test_http_transport_requires_and_delivers_a_token(tmp_path: Path) -> None:
+    """HTTP without a configured token generates one and logs it; the CLI
+    reading that log gets full access, anything else gets 401 / exit 8."""
     port = driver.free_port()
     proxy_port = driver.free_port()
     process = driver.MitmproxyProcess(
@@ -262,28 +275,102 @@ def test_http_transport(tmp_path: Path) -> None:
         agent_api=f"http://127.0.0.1:{port}",
         proxy_port=proxy_port,
         confdir=tmp_path / "confdir",
-        extra_args=["-q"],
+        # No -q: mitmproxy -q silences even ALERT-level log records, so the
+        # generated token would never be delivered (documented in the README).
+        capture=True,
     )
     try:
-        deadline = time.monotonic() + 15
+        _wait_for_http_port(port)
+        address = f"http://127.0.0.1:{port}"
+
+        code, _, err = driver.cli("status", address=address)
+        assert code == 8
+        assert "unauthorized" in err
+
+        deadline = time.monotonic() + 10
+        token = None
         while time.monotonic() < deadline:
-            try:
-                with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+            for line in process.captured or []:
+                if "MITMPROXY_CLI_TOKEN=" in line:
+                    token = line.split("MITMPROXY_CLI_TOKEN=", 1)[1].strip()
                     break
-            except OSError:
-                time.sleep(0.1)
-        else:
-            raise AssertionError("http agent API did not come up")
+            if token:
+                break
+            time.sleep(0.1)
+        assert token, f"no token in the mitmdump log:\n{process.collect_output()}"
 
         with OriginServer() as origin:
             result = driver.curl(f"{origin.url}/json", proxy_port=proxy_port)
             assert result.stdout == "200", result.stderr
 
-        status = driver.cli_model(StatusView, "status", address=f"http://127.0.0.1:{port}")
+        status = driver.cli_model(StatusView, "status", address=address, token=token)
         assert status.api == ApiAddressView(
             transport="http", path=None, host="127.0.0.1", port=port
         )
         assert status.flow_count == 1
+    finally:
+        process.wait_for_exit()
+
+
+def test_http_transport_with_a_configured_token(tmp_path: Path) -> None:
+    port = driver.free_port()
+    proxy_port = driver.free_port()
+    process = driver.MitmproxyProcess(
+        "mitmdump",
+        agent_api=f"http://127.0.0.1:{port}",
+        proxy_port=proxy_port,
+        confdir=tmp_path / "confdir",
+        extra_args=["-q", "--set", "agent_api_token=configured-psk"],
+    )
+    try:
+        _wait_for_http_port(port)
+        address = f"http://127.0.0.1:{port}"
+
+        # The configured token works and is not logged as generated.
+        status = driver.cli_model(StatusView, "status", address=address, token="configured-psk")
+        assert status.api is not None and status.api.port == port
+
+        # Wrong or missing tokens are refused.
+        assert driver.cli("status", address=address)[0] == 8
+        assert driver.cli("status", address=address, token="wrong")[0] == 8
+    finally:
+        process.wait_for_exit()
+
+
+def test_unix_socket_token_is_optional(tmp_path: Path) -> None:
+    """A unix socket serves without a token, and enforces one when configured."""
+    socket_path = tmp_path / "mitmproxy.sock"
+    process = driver.MitmproxyProcess(
+        "mitmdump",
+        agent_api=f"unix://{socket_path}",
+        proxy_port=driver.free_port(),
+        confdir=tmp_path / "confdir",
+        extra_args=["-q", "--set", "agent_api_token=sock-psk"],
+    )
+    try:
+        process.wait_for_socket(socket_path)
+        address = str(socket_path)
+
+        assert driver.cli("status", address=address)[0] == 8
+        status = driver.cli_model(StatusView, "status", address=address, token="sock-psk")
+        assert status.pid == process.pid
+
+        # And without any token configured, the socket stays open as before.
+        plain = driver.MitmproxyProcess(
+            "mitmdump",
+            agent_api=f"unix://{tmp_path / 'plain.sock'}",
+            proxy_port=driver.free_port(),
+            confdir=tmp_path / "confdir-2",
+            extra_args=["-q"],
+        )
+        try:
+            plain.wait_for_socket(tmp_path / "plain.sock")
+            plain_status = driver.cli_model(
+                StatusView, "status", address=str(tmp_path / "plain.sock")
+            )
+            assert plain_status.pid == plain.pid
+        finally:
+            plain.wait_for_exit()
     finally:
         process.wait_for_exit()
 

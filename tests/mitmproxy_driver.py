@@ -10,6 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from typing import TypeVar
 
@@ -54,6 +55,7 @@ class MitmproxyProcess:
         env: Mapping[str, str] | None = None,
         with_pty: bool = False,
         listen_host: str | None = "127.0.0.1",
+        capture: bool = False,
     ) -> None:
         self.confdir = confdir
         self.agent_api = agent_api
@@ -74,6 +76,9 @@ class MitmproxyProcess:
         args += list(extra_args or [])
         self.pty_master: int | None = None
         self._process: subprocess.Popen[str]
+        # With capture, a reader thread collects the process log as it is written,
+        # so tests can watch it while the process runs (e.g. for a generated token).
+        self.captured: list[str] | None = [] if capture else None
         if with_pty:
             import fcntl
             import pty
@@ -94,14 +99,31 @@ class MitmproxyProcess:
             )
             os.close(slave)
         else:
+            child_env = dict(env or clean_environment())
+            if capture:
+                # The child's stdout is a pipe: without unbuffered mode, mitmproxy's
+                # log lines would sit in the child's block buffer until it exits.
+                child_env["PYTHONUNBUFFERED"] = "1"
             self._process = subprocess.Popen(
                 args,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                env=dict(env or clean_environment()),
+                env=child_env,
             )
+            if self.captured is not None:
+                threading.Thread(target=self._drain, daemon=True).start()
+
+    def _drain(self) -> None:
+        stdout = self._process.stdout
+        if stdout is None or self.captured is None:
+            return
+        try:
+            for line in stdout:
+                self.captured.append(line)
+        except (OSError, ValueError):
+            pass
 
     @property
     def pid(self) -> int:
@@ -154,6 +176,8 @@ class MitmproxyProcess:
         return output
 
     def collect_output(self) -> str:
+        if self.captured is not None:
+            return "".join(self.captured)
         if self._process.stdout is None:
             return ""
         try:
@@ -186,7 +210,7 @@ def curl(*args: str, proxy_port: int, ca: Path | None = None) -> subprocess.Comp
     )
 
 
-def cli(*args: str, address: str | None = None) -> tuple[int, str, str]:
+def cli(*args: str, address: str | None = None, token: str | None = None) -> tuple[int, str, str]:
     """Run the real CLI entry point as a subprocess would."""
     import io
 
@@ -197,6 +221,9 @@ def cli(*args: str, address: str | None = None) -> tuple[int, str, str]:
     argv = list(args)
     if address is not None:
         argv = _address_args(address) + argv
+    if token is not None:
+        # --token is a global option: it goes before the subcommand.
+        argv = ["--token", token, *argv]
     sys.stdout, sys.stderr = out_wrapper, err_buffer
     try:
         code = cli_main(argv)
@@ -217,9 +244,9 @@ ParsedModel = TypeVar("ParsedModel", bound=ApiModel)
 
 
 def cli_model[ParsedModel: ApiModel](
-    model: type[ParsedModel], *args: str, address: str | None = None
+    model: type[ParsedModel], *args: str, address: str | None = None, token: str | None = None
 ) -> ParsedModel:
     """Run a CLI command and parse its JSON output as one of the API models."""
-    code, out, err = cli(*args, address=address)
+    code, out, err = cli(*args, address=address, token=token)
     assert code == 0, f"cli {args} failed: {err}"
     return model.model_validate_json(out)

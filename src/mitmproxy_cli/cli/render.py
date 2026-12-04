@@ -66,6 +66,11 @@ def render_status(status: StatusView) -> str:
         listen = ", ".join(server.listen) or "-"
         lines.append(f"Proxy:  {server.mode} on {listen}")
     lines.append(f"Flows:  {flows}")
+    if not status.store_streamed_bodies:
+        lines.append(
+            "Bodies:  streamed bodies are not stored; set mitmproxy's"
+            " store_streamed_bodies=true to make them readable"
+        )
     if status.view_filter:
         lines.append(f"Filter: {status.view_filter}")
     return "\n".join(lines)

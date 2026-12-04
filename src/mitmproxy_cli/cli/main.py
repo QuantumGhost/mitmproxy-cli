@@ -68,6 +68,7 @@ class CliContext:
     """What every command needs: where the API is and how to print results."""
 
     address: ApiAddress
+    token: str | None
     output: OutputFormat
     timeout: float
 
@@ -163,6 +164,12 @@ def _write_bytes(data: bytes, output_file: Path | None) -> None:
     help="Format of the result on stdout: json for machines, text for a quick look.",
 )
 @click.option(
+    "--token",
+    envvar="MITMPROXY_CLI_TOKEN",
+    help="Token the agent API requires (mitmproxy's agent_api_token option)."
+    " Mandatory when the API serves http://, accepted for unix sockets.",
+)
+@click.option(
     "--timeout",
     type=click.FloatRange(min=0.1),
     default=DEFAULT_TIMEOUT,
@@ -175,6 +182,7 @@ def cli(
     ctx: click.Context,
     socket_path: Path | None,
     url: str | None,
+    token: str | None,
     output: str,
     timeout: float,
 ) -> None:
@@ -187,6 +195,7 @@ def cli(
     """
     ctx.obj = CliContext(
         address=_resolve_address(socket_path, url),
+        token=token,
         output=OutputFormat(output),
         timeout=timeout,
     )
@@ -205,7 +214,7 @@ def cli(
 @_handle_errors
 def status(ctx: click.Context) -> None:
     context = ctx.ensure_object(CliContext)
-    with ApiClient(context.address, context.timeout) as client:
+    with ApiClient(context.address, context.token, context.timeout) as client:
         result = client.status()
     _emit(context, result, render_status)
 
@@ -287,7 +296,7 @@ def flows_list(
         order=SortOrder(order),
         wait=wait,
     )
-    with ApiClient(context.address, context.timeout) as client:
+    with ApiClient(context.address, context.token, context.timeout) as client:
         result = client.list_flows(query)
     _emit(context, result, render_flow_list)
 
@@ -344,7 +353,7 @@ def flow_show(
     context = ctx.ensure_object(CliContext)
     chosen = BodyFormat(body_format)
     query = FlowDetailQuery(body=chosen, max_body_bytes=max_body_bytes, max_messages=max_messages)
-    with ApiClient(context.address, context.timeout) as client:
+    with ApiClient(context.address, context.token, context.timeout) as client:
         result = client.get_flow(flow_id, query)
     _emit(context, result, lambda model: render_flow_detail(model, chosen))
 
@@ -396,7 +405,7 @@ def flow_body(
 ) -> None:
     context = ctx.ensure_object(CliContext)
     query = FlowBodyQuery(format=BodyWireFormat(wire_format))
-    with ApiClient(context.address, context.timeout) as client:
+    with ApiClient(context.address, context.token, context.timeout) as client:
         data = client.get_body(flow_id, MessagePart(part), query)
     _write_bytes(data, output_file)
 
@@ -430,7 +439,7 @@ def commands(ctx: click.Context) -> None:
 @_handle_errors
 def schema(ctx: click.Context) -> None:
     context = ctx.ensure_object(CliContext)
-    with ApiClient(context.address, context.timeout) as client:
+    with ApiClient(context.address, context.token, context.timeout) as client:
         result = client.schema()
     _emit(context, result, render_schema)
 

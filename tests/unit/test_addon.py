@@ -30,10 +30,13 @@ from mitmproxy_cli.api.store import find_addon
 from tests.support import run
 
 
-def add_addon(tctx: taddons.context, address: str) -> AgentApiAddon:
+def add_addon(tctx: taddons.context, address: str, token: str | None = None) -> AgentApiAddon:
     addon = AgentApiAddon()
     tctx.master.addons.add(addon)
-    tctx.configure(addon, agent_api=address)
+    options = {"agent_api": address}
+    if token is not None:
+        options["agent_api_token"] = token
+    tctx.configure(addon, **options)
     return addon
 
 
@@ -42,9 +45,12 @@ def server_address(addon: AgentApiAddon) -> ApiAddress | None:
     return addon._context.address
 
 
-async def get_status(path: Path) -> httpx.Response:
+async def get_status(path: Path, token: str | None = None) -> httpx.Response:
     transport = httpx.AsyncHTTPTransport(uds=str(path))
-    async with httpx.AsyncClient(transport=transport, base_url="http://mitmproxy") as client:
+    headers = {"Authorization": f"Bearer mitmproxy-{token}"} if token is not None else None
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://mitmproxy", headers=headers
+    ) as client:
         return await client.get("/api/v1/status")
 
 
@@ -133,9 +139,9 @@ def test_off_disables_the_api(tmp_path: Path, caplog: pytest.LogCaptureFixture) 
     run(scenario())
 
 
-def test_http_transport_and_non_loopback_warning(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_http_transport_generates_a_token(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """HTTP without a configured token must not serve unauthenticated."""
+
     async def scenario() -> None:
         with taddons.context() as tctx:
             addon = add_addon(tctx, "http://0.0.0.0:0")
@@ -145,8 +151,59 @@ def test_http_transport_and_non_loopback_warning(
                 address = server_address(addon)
                 assert address is not None
                 assert address.transport == "http"
-                assert "without authentication" in caplog.text
+                assert "requires a token" in caplog.text
+                assert "MITMPROXY_CLI_TOKEN=" in caplog.text
+                token = addon._token
+                assert token is not None and len(token) >= 32
                 addon.done()
+
+    run(scenario())
+
+
+def test_http_transport_with_configured_token(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def scenario() -> None:
+        with taddons.context() as tctx:
+            addon = add_addon(tctx, "http://0.0.0.0:0", token="secret-psk")
+            with caplog.at_level(logging.INFO, logger="mitmproxy_cli.api.addon"):
+                addon.running()
+                await asyncio.sleep(0.05)
+                assert addon._token == "secret-psk"
+                assert "requires a token" not in caplog.text
+                # Non-loopback HTTP still warns that the endpoint is reachable.
+                assert "still requires the token" in caplog.text
+                addon.done()
+
+    run(scenario())
+
+
+def test_unix_socket_without_token_serves_unauthenticated(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        with taddons.context() as tctx:
+            addon = add_addon(tctx, f"unix://{tmp_path / 'api.sock'}")
+            addon.running()
+            await asyncio.sleep(0.05)
+            assert addon._token is None
+            status = await get_status(tmp_path / "api.sock")
+            assert status.status_code == 200  # no Authorization header sent
+            addon.done()
+
+    run(scenario())
+
+
+def test_unix_socket_with_token_requires_authorization(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        with taddons.context() as tctx:
+            addon = add_addon(tctx, f"unix://{tmp_path / 'api.sock'}", token="sock-psk")
+            addon.running()
+            await asyncio.sleep(0.05)
+            anonymous = await get_status(tmp_path / "api.sock")
+            assert anonymous.status_code == 401
+            assert anonymous.json()["error"]["code"] == "unauthorized"
+            authorized = await get_status(tmp_path / "api.sock", token="sock-psk")
+            assert authorized.status_code == 200
+            addon.done()
 
     run(scenario())
 

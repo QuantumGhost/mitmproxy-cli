@@ -23,6 +23,8 @@ def api(tmp_path: Path) -> Iterator[ApiHarness]:
         flows=lambda: source,
         proxy_servers=lambda: [ProxyServerView(mode="regular", listen=["127.0.0.1:8080"])],
         view_filter=lambda: None,
+        store_streamed_bodies=lambda: False,
+        auth=lambda: None,
     )
     thread = ApiServerThread(context, UnixAddress(tmp_path / "api.sock"))
     address = thread.start()

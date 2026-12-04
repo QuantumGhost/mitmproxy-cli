@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import secrets
 
 from mitmproxy import ctx
 from mitmproxy import exceptions
@@ -12,6 +13,7 @@ from mitmproxy import hooks
 from mitmproxy.addonmanager import Loader
 from mitmproxy.addons.proxyserver import Proxyserver
 from mitmproxy.addons.view import View
+from mitmproxy.log import ALERT
 
 from mitmproxy_cli.addressing import DISABLED
 from mitmproxy_cli.addressing import AddressError
@@ -38,6 +40,15 @@ OPTION_HELP = (
     "unix:///absolute/path, http://[host][:port], or off to disable it. "
     "Defaults to unix://$XDG_RUNTIME_DIR/mitmproxy.sock."
 )
+
+OPTION_TOKEN = "agent_api_token"
+TOKEN_HELP = (
+    "Shared secret the agent API requires as 'Authorization: Bearer"
+    " mitmproxy-<token>'. Mandatory for http:// addresses: a random token is"
+    " generated and logged when left empty. Optional for unix sockets; empty"
+    " means unauthenticated."
+)
+GENERATED_TOKEN_LENGTH = 32  # bytes of entropy for secrets.token_urlsafe
 
 
 def _option_str(name: str) -> str:
@@ -66,6 +77,7 @@ class AgentApiAddon:
 
     def __init__(self) -> None:
         self._address: ApiAddress | None = None
+        self._token: str | None = None
         self._running = False
         self._server: ApiServer | None = None
         # Keeps a strong reference to the task; asyncio only holds a weak one.
@@ -74,12 +86,20 @@ class AgentApiAddon:
             flows=self._flow_source,
             proxy_servers=self._proxy_servers,
             view_filter=self._view_filter,
+            store_streamed_bodies=self._store_streamed_bodies,
+            auth=lambda: self._token,
         )
 
     def load(self, loader: Loader) -> None:
         loader.add_option(OPTION_API, str, str(UnixAddress(default_socket_path())), OPTION_HELP)
+        loader.add_option(OPTION_TOKEN, str, "", TOKEN_HELP)
 
     def configure(self, updated: set[str]) -> None:
+        if OPTION_TOKEN in updated:
+            token = _option_str(OPTION_TOKEN)
+            # An empty token leaves a unix socket unauthenticated; for http the
+            # startup below generates and logs one instead of serving openly.
+            self._token = token or None
         if OPTION_API not in updated:
             return
         try:
@@ -127,13 +147,31 @@ class AgentApiAddon:
             # error makes every frontend's startup check terminate the process instead.
             logger.error("cannot start the agent API (%s=%s): %s", OPTION_API, address, exc)
             return
+        if isinstance(bound, HttpAddress) and self._token is None:
+            # The HTTP transport has no file-system protection, so it refuses to
+            # serve unauthenticated: generate a token and hand it to the user.
+            # ALERT keeps the message visible even under mitmproxy -q, in the
+            # terminal scrollback of mitmdump/mitmweb and in the tui log pane.
+            self._token = secrets.token_urlsafe(GENERATED_TOKEN_LENGTH)
+            logger.log(
+                ALERT,
+                "agent API on %s requires a token; none was configured"
+                " (%s), so a random one was generated:"
+                "\n    MITMPROXY_CLI_TOKEN=%s\n"
+                "It is only shown here, in mitmproxy's log; redirecting output"
+                " to a file writes it there.",
+                bound,
+                OPTION_TOKEN,
+                self._token,
+            )
+
         self._server = server
         self._context.address = bound
         self._task = asyncio.get_running_loop().create_task(self._serve(server), name="agent-api")
         if isinstance(bound, HttpAddress) and not _is_loopback(bound.host):
             logger.warning(
-                "agent API is listening on %s without authentication; "
-                "anyone who can reach it can read the captured traffic",
+                "agent API is listening on %s; anyone who can reach it can send requests,"
+                " but reading the captured traffic still requires the token",
                 bound,
             )
         logger.info("agent API listening on %s", bound)
@@ -182,3 +220,7 @@ class AgentApiAddon:
     def _view_filter(self) -> str | None:
         value = getattr(ctx.options, "view_filter", None)
         return value if isinstance(value, str) else None
+
+    def _store_streamed_bodies(self) -> bool:
+        value = getattr(ctx.options, "store_streamed_bodies", False)
+        return value is True

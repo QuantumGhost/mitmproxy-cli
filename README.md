@@ -45,6 +45,7 @@ The addon adds one mitmproxy option:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `agent_api` | `unix://$XDG_RUNTIME_DIR/mitmproxy.sock` | Where the API listens: `unix:///absolute/path`, `http://[host][:port]` (host defaults to `localhost`, port to `18765`) or `off` to disable. |
+| `agent_api_token` | empty | Shared secret the API requires as `Authorization: Bearer mitmproxy-<token>`. Mandatory for `http://` addresses (a random token is generated and logged when left empty); optional for unix sockets, empty means unauthenticated. |
 
 ```bash
 mitmdump -s .../addon.py --set agent_api=http://localhost:18765
@@ -53,9 +54,40 @@ mitmweb  -s .../addon.py --set agent_api=unix:///tmp/agent.sock
 
 The socket file is created with mode `0600`, replaced if a crashed process left
 it behind, and refused while another live process still serves it. On shutdown
-the socket is removed. Binding a non-loopback HTTP address logs a warning: the
-API has no authentication, so anything that can reach it can read the captured
-traffic.
+the socket is removed. Binding a non-loopback HTTP address logs a warning.
+
+### Token authentication
+
+The HTTP transport is protected by a pre-shared key: every request must carry
+`Authorization: Bearer mitmproxy-<token>`, anything else gets `401` with the
+machine-readable error code `unauthorized` (CLI exit code 8, whose message
+points at the token's sources).
+
+- `agent_api=http://...` without `agent_api_token`: a random token
+  (`secrets.token_urlsafe`) is generated at startup and delivered as a prominent
+  `ALERT` log line — the terminal scrollback of `mitmdump`/`mitmweb`, the log
+  pane of the `mitmproxy` tui — showing `MITMPROXY_CLI_TOKEN=<token>`.
+  Configure `agent_api_token` yourself to avoid the delivery step.
+- `agent_api=unix://...`: no token by default (the socket's `0600` mode already
+  restricts who can connect); set `agent_api_token` to require one anyway.
+
+Two caveats around the delivery: `mitmproxy -q` silences even `ALERT` records,
+so a generated token would never be shown — configure `agent_api_token`
+explicitly when you run quiet. And redirected output ends up in a file: if
+`mitmdump > capture.log` generated your token, the token is in that file.
+
+The CLI sends the token with `--token` or `MITMPROXY_CLI_TOKEN`.
+
+### Streamed bodies
+
+mitmproxy can forward large bodies without buffering them
+(`--set stream_large_bodies=3m`). Bodies streamed that way are not stored, so
+the API reports them as `available: false` — mitmproxy holds no bytes for
+them, and no CLI option can bring them back. To trade memory for
+inspectability, also set `--set store_streamed_bodies=true`: streamed bodies are
+then stored and readable like any other. The default stays off; `status`
+reports the current value in `store_streamed_bodies`, and the text renderer
+adds a hint line whenever it is off.
 
 One memory note: `mitmdump` on its own does not keep flows around, so the addon
 installs mitmproxy's `View` addon in that frontend — captured flows then stay in
@@ -71,13 +103,14 @@ mitmproxy-cli [GLOBAL OPTIONS] COMMAND [ARGS]...
 
   --socket PATH   Unix socket of the agent API.  Default: $XDG_RUNTIME_DIR/mitmproxy.sock
   --url URL       HTTP URL of the agent API, e.g. http://localhost:18765
+  --token TOKEN   Token the agent API requires (mitmproxy's agent_api_token)
   -o, --output    json (default) or text
   --timeout SECS  Seconds to wait for the API to answer (default 30)
 ```
 
-`--socket`, `--url`, `--output` and `--timeout` can also come from
-`MITMPROXY_CLI_SOCKET`, `MITMPROXY_CLI_URL`, `MITMPROXY_CLI_OUTPUT` and
-`MITMPROXY_CLI_TIMEOUT`.
+`--socket`, `--url`, `--token`, `--output` and `--timeout` can also come from
+`MITMPROXY_CLI_SOCKET`, `MITMPROXY_CLI_URL`, `MITMPROXY_CLI_TOKEN`,
+`MITMPROXY_CLI_OUTPUT` and `MITMPROXY_CLI_TIMEOUT`.
 
 | Command | Purpose |
 | --- | --- |
@@ -159,6 +192,7 @@ Text is decoded with the charset the headers declare; without one,
 | 5 | The API rejected the request (invalid filter or parameter). |
 | 6 | The API answered with an error or an unexpected response. |
 | 7 | The API did not answer in time. |
+| 8 | The API requires a token that was missing or wrong (`--token` / `MITMPROXY_CLI_TOKEN`). |
 
 Failures are reported on stderr: in JSON mode as a JSON object
 (`{"error": {"code": ..., "message": ..., "exit_code": ...}}`), otherwise as plain

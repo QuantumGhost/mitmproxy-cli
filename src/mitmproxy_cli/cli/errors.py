@@ -19,6 +19,7 @@ class ExitCode(IntEnum):
     INVALID_REQUEST = 5
     API_ERROR = 6
     TIMEOUT = 7
+    UNAUTHORIZED = 8
 
 
 EXIT_CODE_DESCRIPTIONS: tuple[tuple[ExitCode, str], ...] = (
@@ -40,6 +41,10 @@ EXIT_CODE_DESCRIPTIONS: tuple[tuple[ExitCode, str], ...] = (
     ),
     (ExitCode.API_ERROR, "The API answered with an error or an unexpected response."),
     (ExitCode.TIMEOUT, "The API did not answer in time."),
+    (
+        ExitCode.UNAUTHORIZED,
+        "The API requires a token that was missing or wrong (--token / MITMPROXY_CLI_TOKEN).",
+    ),
 )
 
 

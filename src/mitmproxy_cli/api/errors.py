@@ -73,6 +73,10 @@ def unsupported_flow_type(flow_id: str, flow_type: str) -> ApiFault:
     )
 
 
+def unauthorized(hint: str) -> ApiFault:
+    return ApiFault(401, ErrorCode.UNAUTHORIZED, hint)
+
+
 def flow_store_unavailable() -> ApiFault:
     return ApiFault(
         503,
