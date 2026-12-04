@@ -34,12 +34,12 @@ def test_web_ui_and_agent_api_coexist(mitmweb: driver.MitmproxyProcess, tmp_path
     assert listing.total == 0
 
     with OriginServer() as origin:
-        result = driver.curl(f"{origin.url}/json", proxy_port=mitmweb.proxy_port)
-        assert result.stdout == "200", result.stderr
-        result = driver.curl(
-            "-X", "POST", "-d", "a=1", f"{origin.url}/echo", proxy_port=mitmweb.proxy_port
+        result = driver.http_request("GET", f"{origin.url}/json", proxy_port=mitmweb.proxy_port)
+        assert result.status_code == 200, result.text
+        result = driver.http_request(
+            "POST", f"{origin.url}/echo", proxy_port=mitmweb.proxy_port, content=b"a=1"
         )
-        assert result.stdout == "201", result.stderr
+        assert result.status_code == 201, result.text
 
     listing = driver.cli_model(FlowList, "flows", "list", address=address)
     assert listing.total == 2
@@ -62,8 +62,8 @@ def test_web_flow_store_is_visible_to_agents(
     address = str(tmp_path / "mitmproxy.sock")
 
     with OriginServer() as origin:
-        driver.curl(f"{origin.url}/json", proxy_port=mitmweb.proxy_port)
-        driver.curl(f"{origin.url}/gbk", proxy_port=mitmweb.proxy_port)
+        driver.http_request("GET", f"{origin.url}/json", proxy_port=mitmweb.proxy_port)
+        driver.http_request("GET", f"{origin.url}/gbk", proxy_port=mitmweb.proxy_port)
 
     listing = driver.cli_model(FlowList, "flows", "list", "--filter", "~u /gbk", address=address)
     assert listing.total == 1

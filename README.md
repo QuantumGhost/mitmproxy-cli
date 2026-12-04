@@ -233,6 +233,8 @@ uv run mypy                      # strict type check of src and tests
 uv run mypy src
 ```
 
-Integration tests spawn real `mitmdump` / `mitmweb` / `mitmproxy` processes,
-drive traffic with curl (HTTPS included, using mitmproxy's temporary CA) and
-talk to the addon through the CLI. They need `curl` and `openssl` on PATH.
+Integration tests spawn real `mitmdump` / `mitmweb` / `mitmproxy` processes
+(the tui on a pty), drive traffic with httpx through the proxy — HTTPS verified
+against mitmproxy's temporary CA — and talk to the addon through the CLI. Only
+`openssl` is needed on PATH, for the self-signed certificate of the HTTPS test
+origin.

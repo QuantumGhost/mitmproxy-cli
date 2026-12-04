@@ -1,4 +1,4 @@
-"""End-to-end: the addon inside a real mitmdump, driven with curl and the CLI.
+"""End-to-end: the addon inside a real mitmdump, driven with httpx and the CLI.
 
 mitmdump is the plainest frontend; the tui and mitmweb tests reuse the same
 addon and only differ in what surrounds it.
@@ -43,7 +43,7 @@ def address(tmp_path: Path) -> str:
     return str(tmp_path / "mitmproxy.sock")
 
 
-def test_curl_traffic_is_readable_through_the_cli(
+def test_http_traffic_is_readable_through_the_cli(
     mitmdump: driver.MitmproxyProcess, address: str
 ) -> None:
     status = driver.cli_model(StatusView, "status", address=address)
@@ -54,19 +54,18 @@ def test_curl_traffic_is_readable_through_the_cli(
 
     with OriginServer() as origin:
         for path in ("/json", "/bin", "/gzip", "/gbk"):
-            result = driver.curl(f"{origin.url}{path}", proxy_port=mitmdump.proxy_port)
-            assert result.stdout == "200", result.stderr
-        result = driver.curl(
-            "-X",
+            result = driver.http_request(
+                "GET", f"{origin.url}{path}", proxy_port=mitmdump.proxy_port
+            )
+            assert result.status_code == 200, result.text
+        result = driver.http_request(
             "POST",
-            "-d",
-            '{"name": "x"}',
-            "-H",
-            "Content-Type: application/json",
             f"{origin.url}/echo",
             proxy_port=mitmdump.proxy_port,
+            content=b'{"name": "x"}',
+            headers={"Content-Type": "application/json"},
         )
-        assert result.stdout == "201", result.stderr
+        assert result.status_code == 201, result.text
 
     listing = driver.cli_model(FlowList, "flows", "list", address=address)
     assert listing.total == 5
@@ -150,7 +149,7 @@ def _self_signed_cert(tmp_path: Path) -> tuple[Path, Path]:
 def test_https_traffic_is_intercepted_with_the_temporary_ca(
     mitmdump: driver.MitmproxyProcess, tmp_path: Path, address: str
 ) -> None:
-    # mitmproxy generates its CA in the temporary confdir at startup; curl trusts it
+    # mitmproxy generates its CA in the temporary confdir at startup; the client trusts it
     # (plus the origin's own self-signed certificate) and gets full interception.
     deadline = time.monotonic() + 10
     while not mitmdump.ca_cert().exists() and time.monotonic() < deadline:
@@ -163,8 +162,10 @@ def test_https_traffic_is_intercepted_with_the_temporary_ca(
 
     with OriginServer(cert=origin_cert, key=origin_key) as origin:
         assert origin.url.startswith("https://")
-        result = driver.curl(f"{origin.url}/json", proxy_port=mitmdump.proxy_port, ca=trust)
-        assert result.stdout == "200", result.stderr
+        result = driver.http_request(
+            "GET", f"{origin.url}/json", proxy_port=mitmdump.proxy_port, verify=trust
+        )
+        assert result.status_code == 200, result.text
 
     listing = driver.cli_model(FlowList, "flows", "list", address=address)
     assert listing.total == 1
@@ -300,8 +301,8 @@ def test_http_transport_requires_and_delivers_a_token(tmp_path: Path) -> None:
         assert token, f"no token in the mitmdump log:\n{process.collect_output()}"
 
         with OriginServer() as origin:
-            result = driver.curl(f"{origin.url}/json", proxy_port=proxy_port)
-            assert result.stdout == "200", result.stderr
+            result = driver.http_request("GET", f"{origin.url}/json", proxy_port=proxy_port)
+            assert result.status_code == 200, result.text
 
         status = driver.cli_model(StatusView, "status", address=address, token=token)
         assert status.api == ApiAddressView(
@@ -414,8 +415,9 @@ def test_ipv6_peer_flow_show(tmp_path: Path) -> None:
         process.wait_for_socket(socket_path)
         with OriginServer(host="::1") as origin:
             assert origin.url.startswith("http://[::1]:")
-            result = driver.curl(origin.url, proxy_port=process.proxy_port)
-            assert result.stdout == "200", result.stderr
+            # httpx drops the brackets around IPv6 literals in the absolute-form
+            # request line it sends to a proxy; a hand-written spec-correct one does not.
+            assert driver.raw_proxy_get(origin.url, process.proxy_port) == 200
 
         listing = driver.cli_model(FlowList, "flows", "list", address=str(socket_path))
         assert listing.total == 1
@@ -424,7 +426,7 @@ def test_ipv6_peer_flow_show(tmp_path: Path) -> None:
         # mitmproxy's own Request.url formatting does not bracket IPv6 hosts.
         assert flow.request.url == f"http://::1:{origin.port}/"
         assert flow.request.host == "::1"
-        # curl reaches the proxy over IPv4 loopback; the proxy reaches the origin over IPv6.
+        # The client reaches the proxy over IPv4 loopback; the proxy reaches the origin over IPv6.
         assert flow.server is not None and flow.server.startswith("[::1]:")
 
         detail = driver.cli_model(FlowDetail, "flow", "show", flow.id, address=str(socket_path))

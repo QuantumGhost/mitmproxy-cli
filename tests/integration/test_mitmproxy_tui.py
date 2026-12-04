@@ -41,10 +41,10 @@ def test_tui_serves_the_agent_api(tui: driver.MitmproxyProcess, tmp_path: Path) 
     address = str(tmp_path / "mitmproxy.sock")
 
     with OriginServer() as origin:
-        result = driver.curl(f"{origin.url}/json", proxy_port=tui.proxy_port)
-        assert result.stdout == "200", result.stderr
-        result = driver.curl(f"{origin.url}/bin", proxy_port=tui.proxy_port)
-        assert result.stdout == "200", result.stderr
+        result = driver.http_request("GET", f"{origin.url}/json", proxy_port=tui.proxy_port)
+        assert result.status_code == 200, result.text
+        result = driver.http_request("GET", f"{origin.url}/bin", proxy_port=tui.proxy_port)
+        assert result.status_code == 200, result.text
 
     listing = driver.cli_model(FlowList, "flows", "list", address=address)
     assert listing.total == 2

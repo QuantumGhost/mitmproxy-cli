@@ -8,11 +8,16 @@ from pathlib import Path
 import shutil
 import signal
 import socket
+import ssl
+from ssl import SSLContext
 import subprocess
 import sys
 import threading
 import time
 from typing import TypeVar
+from urllib.parse import urlsplit
+
+import httpx
 
 from mitmproxy_cli.cli.main import main as cli_main
 from mitmproxy_cli.models import ApiModel
@@ -190,24 +195,53 @@ class MitmproxyProcess:
         os.write(self.pty_master, data)
 
 
-def curl(*args: str, proxy_port: int, ca: Path | None = None) -> subprocess.CompletedProcess[str]:
-    """Drive traffic through the proxy the way an external client would."""
-    command = [
-        "curl",
-        "-sS",
-        "-o",
-        "/dev/null",
-        "-w",
-        "%{http_code}",
-        "-x",
-        f"http://127.0.0.1:{proxy_port}",
-    ]
-    if ca is not None:
-        command += ["--cacert", str(ca)]
-    command += list(args)
-    return subprocess.run(
-        command, capture_output=True, text=True, timeout=30, env=clean_environment()
+def http_request(
+    method: str,
+    url: str,
+    *,
+    proxy_port: int,
+    verify: Path | bool = True,
+    content: bytes | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> httpx.Response:
+    """Drive one request through the proxy the way an external client would.
+
+    ``verify`` is the CA store the client trusts: mitmproxy's temporary confdir
+    CA (plus the origin's own certificate for self-signed origins), so HTTPS is
+    verified end to end instead of being switched off.
+    """
+    # A CA bundle becomes its own trust store; httpx deprecates verify=<str>.
+    ca_store: SSLContext | bool = (
+        ssl.create_default_context(cafile=str(verify)) if isinstance(verify, Path) else verify
     )
+    with httpx.Client(
+        proxy=f"http://127.0.0.1:{proxy_port}", verify=ca_store, timeout=30
+    ) as client:
+        return client.request(method, url, content=content, headers=headers)
+
+
+def raw_proxy_get(url: str, proxy_port: int) -> int:
+    """One HTTP GET through the proxy, written by hand on a raw socket.
+
+    httpx mangles IPv6 literal hosts in the absolute-form request line it sends
+    to a proxy (no brackets), so IPv6 origins need a spec-correct client.
+    """
+    parsed = urlsplit(url)
+    host = parsed.hostname or ""
+    port = parsed.port or 80
+    authority = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    target = f"{parsed.scheme}://{authority}{parsed.path or '/'}"
+    request = (f"GET {target} HTTP/1.1\r\nHost: {authority}\r\nConnection: close\r\n\r\n").encode()
+    with socket.create_connection(("127.0.0.1", proxy_port), timeout=10) as sock:
+        sock.sendall(request)
+        chunks: list[bytes] = []
+        while True:
+            data = sock.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+    status_line = b"".join(chunks).split(b"\r\n", 1)[0]
+    return int(status_line.split()[1])
 
 
 def cli(*args: str, address: str | None = None, token: str | None = None) -> tuple[int, str, str]:
