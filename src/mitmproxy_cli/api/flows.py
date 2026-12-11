@@ -332,12 +332,7 @@ def detail(
             response = _response_view(f.response, body_format, max_body_bytes)
         if f.websocket is not None:
             websocket = _websocket_view(f.websocket, body_format, max_body_bytes, max_messages)
-    elif isinstance(f, tcp.TCPFlow):  # noqa: SIM114 - mypy cannot narrow a tuple here
-        messages = [
-            _stream_message_view(index, message, body_format, max_body_bytes)
-            for index, message in enumerate(f.messages)
-        ]
-    elif isinstance(f, udp.UDPFlow):
+    elif isinstance(f, (tcp.TCPFlow, udp.UDPFlow)):
         messages = [
             _stream_message_view(index, message, body_format, max_body_bytes)
             for index, message in enumerate(f.messages)
