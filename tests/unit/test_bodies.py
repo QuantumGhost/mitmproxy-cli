@@ -84,7 +84,10 @@ def test_decode_text_prefers_declared_charset() -> None:
 
 
 def test_decode_text_falls_back_for_unknown_codec(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("mitmproxy_cli.api.bodies.detect_charset", lambda sample: "no-such-codec")
+    def unknown_codec(sample: bytes) -> str:
+        return "no-such-codec"
+
+    monkeypatch.setattr("mitmproxy_cli.api.bodies.detect_charset", unknown_codec)
     assert decode_text(b"abc\xff", None) == "abc\ufffd"
 
 

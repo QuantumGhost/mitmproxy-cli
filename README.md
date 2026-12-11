@@ -229,8 +229,7 @@ curl --cacert ~/.mitmproxy/mitmproxy-ca-cert.pem -x http://localhost:8080 https:
 ```bash
 uv run pytest                    # unit + integration tests, with coverage
 uv run pytest tests/unit -q      # fast tests only
-uv run mypy                      # strict type check of src and tests
-uv run mypy src
+uv run pyrefly check             # strict type check of src and tests
 ```
 
 Integration tests spawn real `mitmdump` / `mitmweb` / `mitmproxy` processes

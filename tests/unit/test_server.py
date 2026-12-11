@@ -216,13 +216,19 @@ def test_bind_tcp_skips_addresses_it_cannot_bind(
     unusable = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 0))
     loopback = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))
 
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [unusable, loopback])
+    def mixed_getaddrinfo(*args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        return [unusable, loopback]
+
+    monkeypatch.setattr(socket, "getaddrinfo", mixed_getaddrinfo)
     server = ApiServer(make_app())
     bound = server.bind(HttpAddress("localhost", 0))
     assert isinstance(bound, HttpAddress)
     server.stop()
 
     # With no usable address left the failure is reported instead.
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [unusable])
+    def failing_getaddrinfo(*args: object, **kwargs: object) -> list[tuple[object, ...]]:
+        return [unusable]
+
+    monkeypatch.setattr(socket, "getaddrinfo", failing_getaddrinfo)
     with pytest.raises(ApiServerError, match="cannot bind"):
         ApiServer(make_app()).bind(HttpAddress("localhost", 0))

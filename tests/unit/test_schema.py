@@ -77,6 +77,6 @@ def test_cli_error_and_exit_codes() -> None:
         "error": {"code": "connection_error", "message": "boom", "exit_code": 3}
     }
     assert [code for code, _ in EXIT_CODE_DESCRIPTIONS] == list(ExitCode)
-    assert int(ExitCode.OK) == 0
-    assert int(ExitCode.USAGE) == 2
-    assert int(CliError("x", ExitCode.TIMEOUT, "timeout").to_output().error.exit_code) == 7
+    assert ExitCode.OK == 0
+    assert ExitCode.USAGE == 2
+    assert CliError("x", ExitCode.TIMEOUT, "timeout").to_output().error.exit_code == 7

@@ -95,7 +95,7 @@ class OriginServer:
 
     @property
     def port(self) -> int:
-        return int(self._httpd.server_address[1])
+        return self._httpd.server_address[1]
 
     @property
     def url(self) -> str:

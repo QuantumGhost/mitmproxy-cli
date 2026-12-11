@@ -34,8 +34,8 @@ user explicitly requests.
 - Internal data structures are dataclasses; everything that crosses the wire
   (API requests/responses, CLI output) uses pydantic models. Do not use
   `dict` as a general-purpose data structure or `Any`/`object` to bypass
-  typing (upstream untyped calls have targeted mypy overrides in
-  `pyproject.toml`).
+  typing; the pyrefly config in `pyproject.toml` errors on implicit and
+  explicit `Any` (see the notes there on upstream-untyped mitmproxy members).
 - Prefer mature third-party libraries over hand-rolling (e.g. charset detection
   via `charset-normalizer`, HTTP client via `httpx`).
 - Command entry points parse arguments, validate inputs, and present results.
@@ -81,8 +81,8 @@ Run from the repository root before committing:
 
 ```bash
 uv run ruff check
-uv run mypy            # strict; coverage gate is enforced by pytest below
-uv run pytest --cov    # fails below 90% total coverage
+uv run pyrefly check    # strict; coverage gate is enforced by pytest below
+uv run pytest --cov     # fails below 90% total coverage
 ```
 
 - Prefer checks that directly exercise the change. Invoke `mitmproxy-cli`

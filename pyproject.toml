@@ -25,48 +25,11 @@ packages = ["src/mitmproxy_cli"]
 
 [dependency-groups]
 dev = [
-    "mypy>=1.13",
+    "pyrefly>=1.5.3",
     "pytest>=8.3",
     "pytest-cov>=6",
     "ruff>=0.8",
 ]
-
-[tool.mypy]
-python_version = "3.12"
-files = ["src", "tests"]
-strict = true
-disallow_any_explicit = true
-disallow_any_unimported = true
-warn_unreachable = true
-enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
-
-[[tool.mypy.overrides]]
-# Upstream ships py.typed, but a few members are genuinely untyped.
-module = ["mitmproxy.*", "aiohttp.*"]
-disallow_any_explicit = false
-
-[[tool.mypy.overrides]]
-# pydantic's BaseModel.__init__ takes **data: Any, so every model class trips
-# disallow_any_explicit.  The models themselves are fully annotated.
-module = ["mitmproxy_cli.models", "mitmproxy_cli.cli.errors", "mitmproxy_cli.cli.manifest"]
-disallow_any_explicit = false
-
-[[tool.mypy.overrides]]
-# mitmproxy's @command.command decorator is untyped and hides the signature of the
-# View methods it wraps (see src/mitmproxy_cli/api/store.py).
-module = ["mitmproxy_cli.api.store"]
-disallow_untyped_calls = false
-
-[[tool.mypy.overrides]]
-# mitmproxy's exception constructors are untyped.
-module = ["mitmproxy_cli.api.addon"]
-disallow_untyped_calls = false
-
-[[tool.mypy.overrides]]
-# mitmproxy's test helpers (taddons.context, AddonManager.add/configure, View,
-# Proxyserver) are upstream-untyped; calling them from tests cannot be avoided.
-module = ["tests.unit.test_addon", "tests.unit.test_store"]
-disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -98,3 +61,41 @@ select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF"]
 [tool.ruff.lint.isort]
 force-single-line = true
 force-sort-within-sections = true
+
+[tool.pyrefly]
+# Type checking of src and tests, at the strictness the project kept under mypy:
+# no Any/object to bypass the type system, every def annotated.
+#
+# Former mypy overrides and their pyrefly equivalents:
+# - disallow_untyped_calls for upstream-untyped mitmproxy members (the
+#   @command.command-wrapped View methods, exception constructors, test helpers
+#   like taddons.context) has no pyrefly counterpart rule: pyrefly does not flag
+#   calls into untyped upstream code.  Our boundary stays guarded by runtime
+#   isinstance checks (see src/mitmproxy_cli/api/store.py) and the errors below.
+# - disallow_any_explicit relaxation for pydantic model classes is unnecessary:
+#   pyrefly understands pydantic models, so no implicit **data: Any leaks in.
+project-includes = [
+    "src",
+    "tests",
+]
+search-path = [
+    "src",
+    ".",
+]
+python-version = "3.12.0"
+# Every def must be annotated; returns are never inferred (mypy strict).
+check-unannotated-defs = true
+infer-return-types = "never"
+
+[tool.pyrefly.errors]
+# mypy strict equivalents: no implicit Any (parameters, lambdas, empty
+# containers), no explicit Any, nothing Any-typed flowing out of a function.
+implicit-any = "error"
+implicit-any-parameter = "error"
+explicit-any = "error"
+no-any-return = "error"
+unannotated-return = "error"
+# mypy's redundant-expr / unreachable-code pair.
+redundant-condition = "error"
+redundant-cast = "warn"
+method-assign = "error"

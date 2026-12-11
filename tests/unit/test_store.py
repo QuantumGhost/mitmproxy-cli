@@ -39,6 +39,10 @@ def test_view_flow_source_ignores_unexpected_resolve_results(
     view = View()
     expected = tflow.tflow()
     view.add([expected])
+
     # View.resolve is untyped upstream; make sure a wrong result cannot leak through.
-    monkeypatch.setattr(view, "resolve", lambda spec: [expected, "junk", 42])
+    def mixed_resolve(spec: str) -> list[object]:
+        return [expected, "junk", 42]
+
+    monkeypatch.setattr(view, "resolve", mixed_resolve)
     assert ViewFlowSource(view).all() == [expected]

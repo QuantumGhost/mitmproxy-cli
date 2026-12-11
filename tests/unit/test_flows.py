@@ -38,8 +38,8 @@ def test_format_address() -> None:
     assert format_address(("host", 0)) == "host:0"
     # IPv6 sockets hand out 4-tuples (host, port, flowinfo, scope_id) at runtime,
     # even though connection.Address is typed as a 2-tuple.
-    assert format_address(("::1", 443, 0, 0)) == "[::1]:443"  # type: ignore[arg-type]
-    assert format_address(("fe80::1", 8443, 0, 3)) == "[fe80::1]:8443"  # type: ignore[arg-type]
+    assert format_address(("::1", 443, 0, 0)) == "[::1]:443"  # type: ignore[bad-argument-type]
+    assert format_address(("fe80::1", 8443, 0, 3)) == "[fe80::1]:8443"  # type: ignore[bad-argument-type]
 
 
 def test_summarize_http_flow() -> None:
@@ -222,9 +222,9 @@ def test_detail_binary_body_formats() -> None:
 def test_detail_ipv6_peer() -> None:
     # A 4-tuple peername from an IPv6 connection must not break the serialization.
     client = tflow.tclient_conn()
-    client.peername = ("::1", 51000, 0, 0)  # type: ignore[assignment]
+    client.peername = ("::1", 51000, 0, 0)  # type: ignore[bad-assignment]
     server = tflow.tserver_conn()
-    server.peername = ("2001:db8::2", 443, 0, 0)  # type: ignore[assignment]
+    server.peername = ("2001:db8::2", 443, 0, 0)  # type: ignore[bad-assignment]
     d = detail(tflow.tflow(client_conn=client, server_conn=server), BodyFormat.AUTO, 1024, 200)
     assert d.client_conn.peername == "[::1]:51000"
     assert d.server_conn.peername == "[2001:db8::2]:443"

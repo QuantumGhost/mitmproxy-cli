@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Generator
 import contextlib
 from dataclasses import dataclass
 import errno
@@ -42,7 +42,7 @@ class Listener:
 
 
 @contextlib.contextmanager
-def _umask(mask: int) -> Iterator[None]:
+def _umask(mask: int) -> Generator[None, None, None]:
     previous = os.umask(mask)
     try:
         yield
@@ -219,7 +219,8 @@ class ApiServer:
         no resources, so closing the listener is all there is to do; requests
         that are already running finish on their own.
         """
-        servers, self._servers = self._servers, []
+        servers = self._servers
+        self._servers = []
         for server in servers:
             server.close()
         pending, self._pending = self._pending, ()
