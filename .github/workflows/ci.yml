@@ -1,0 +1,152 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Lint (ruff)
+        run: uv run ruff check
+
+      - name: Type check (pyrefly)
+        run: uv run pyrefly check
+
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests with coverage
+        run: uv run pytest --cov --cov-report=term-missing --cov-report=json:coverage.json
+
+      - name: Write coverage summary
+        if: always() && hashFiles('coverage.json') != ''
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+
+          totals = json.loads(Path("coverage.json").read_text())["totals"]
+          pct = totals["percent_covered"]
+          stmt_pct = totals["percent_statements_covered"]
+          branch_pct = totals["percent_branches_covered"]
+          print("### Test Coverage (Python ${{ matrix.python-version }})")
+          print()
+          print("| Metric | Covered | Total | Coverage |")
+          print("| --- | ---: | ---: | ---: |")
+          print(f"| Statements | {totals['covered_lines']} | {totals['num_statements']} | {stmt_pct:.2f}% |")
+          print(f"| Branches | {totals['covered_branches']} | {totals['num_branches']} | {branch_pct:.2f}% |")
+          print(f"| **Total** | | | **{pct:.2f}%** |")
+          EOF
+
+      - name: Upload coverage report
+        if: >-
+          matrix.python-version == '3.13' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-json
+          path: coverage.json
+          retention-days: 7
+
+  coverage-badge:
+    name: Update Coverage Badge
+    needs: [lint-and-typecheck, test]
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-json
+
+      - name: Generate shields.io endpoint JSON
+        run: |
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          totals = json.loads(Path("coverage.json").read_text())["totals"]
+          pct = float(totals["percent_covered"])
+          message = "100%" if pct >= 100.0 else f"{pct:.1f}%"
+          if pct >= 90:
+              color = "brightgreen"
+          elif pct >= 80:
+              color = "green"
+          elif pct >= 70:
+              color = "yellowgreen"
+          elif pct >= 60:
+              color = "yellow"
+          else:
+              color = "red"
+
+          badge = {
+              "schemaVersion": 1,
+              "label": "coverage",
+              "message": message,
+              "color": color,
+          }
+          Path("badge.json").write_text(json.dumps(badge, indent=2) + "\n")
+          EOF
+
+      - name: Publish coverage badge to orphan badges branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          git -C "$tmp_dir" init -b badges
+          git -C "$tmp_dir" config user.name "github-actions[bot]"
+          git -C "$tmp_dir" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$tmp_dir" remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          if git -C "$tmp_dir" fetch --depth=1 origin badges 2>/dev/null; then
+            if git -C "$tmp_dir" show origin/badges:coverage.json 2>/dev/null | diff -q - badge.json >/dev/null; then
+              echo "Coverage badge unchanged; skipping push."
+              exit 0
+            fi
+          fi
+
+          cp badge.json "$tmp_dir/coverage.json"
+          git -C "$tmp_dir" add coverage.json
+          git -C "$tmp_dir" commit -m "Update coverage badge (${GITHUB_SHA::7})"
+          git -C "$tmp_dir" push --force origin badges

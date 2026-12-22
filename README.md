@@ -1,5 +1,8 @@
 # mitmproxy-cli
 
+[![CI](https://github.com/QuantumGhost/mitmproxy-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/QuantumGhost/mitmproxy-cli/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/QuantumGhost/mitmproxy-cli/badges/coverage.json)](https://github.com/QuantumGhost/mitmproxy-cli/actions/workflows/ci.yml)
+
 Let AI agents read the network traffic your [mitmproxy](https://mitmproxy.org) session captures.
 
 ## Why mitmproxy-cli?

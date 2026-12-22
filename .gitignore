@@ -13,6 +13,7 @@ dist/
 .coverage.*
 htmlcov/
 coverage.xml
+coverage.json
 
 # Local test scratch space
 .tmp/
