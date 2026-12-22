@@ -23,7 +23,7 @@ When debugging an app or API with mitmproxy, getting captured traffic into an AI
 
 ## Quick start
 
-Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.15+ and [uv](https://docs.astral.sh/uv/).
 
 ### 1. Install
 

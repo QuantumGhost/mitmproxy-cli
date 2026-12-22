@@ -3,7 +3,7 @@ name = "mitmproxy-cli"
 version = "0.1.0"
 description = "Expose mitmproxy's captured flows to AI agents through a local API and a self-describing CLI"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 dependencies = [
     "aiohttp>=3.10,<4",
     "charset-normalizer>=3.4,<4",
@@ -82,7 +82,7 @@ search-path = [
     "src",
     ".",
 ]
-python-version = "3.12.0"
+python-version = "3.15.0"
 # Every def must be annotated; returns are never inferred (mypy strict).
 check-unannotated-defs = true
 infer-return-types = "never"

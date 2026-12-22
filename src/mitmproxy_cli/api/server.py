@@ -42,7 +42,7 @@ class Listener:
 
 
 @contextlib.contextmanager
-def _umask(mask: int) -> Generator[None, None, None]:
+def _umask(mask: int) -> Generator[None]:
     previous = os.umask(mask)
     try:
         yield
