@@ -17,7 +17,7 @@ import time
 from typing import TypeVar
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2
 
 from mitmproxy_cli.cli.main import main as cli_main
 from mitmproxy_cli.models import ApiModel
@@ -203,18 +203,18 @@ def http_request(
     verify: Path | bool = True,
     content: bytes | None = None,
     headers: Mapping[str, str] | None = None,
-) -> httpx.Response:
+) -> httpx2.Response:
     """Drive one request through the proxy the way an external client would.
 
     ``verify`` is the CA store the client trusts: mitmproxy's temporary confdir
     CA (plus the origin's own certificate for self-signed origins), so HTTPS is
     verified end to end instead of being switched off.
     """
-    # A CA bundle becomes its own trust store; httpx deprecates verify=<str>.
+    # A CA bundle becomes its own trust store; httpx2 deprecates verify=<str>.
     ca_store: SSLContext | bool = (
         ssl.create_default_context(cafile=str(verify)) if isinstance(verify, Path) else verify
     )
-    with httpx.Client(
+    with httpx2.Client(
         proxy=f"http://127.0.0.1:{proxy_port}", verify=ca_store, timeout=30
     ) as client:
         return client.request(method, url, content=content, headers=headers)
@@ -223,7 +223,7 @@ def http_request(
 def raw_proxy_get(url: str, proxy_port: int) -> int:
     """One HTTP GET through the proxy, written by hand on a raw socket.
 
-    httpx mangles IPv6 literal hosts in the absolute-form request line it sends
+    httpx2 mangles IPv6 literal hosts in the absolute-form request line it sends
     to a proxy (no brackets), so IPv6 origins need a spec-correct client.
     """
     parsed = urlsplit(url)

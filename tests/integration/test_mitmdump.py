@@ -1,4 +1,4 @@
-"""End-to-end: the addon inside a real mitmdump, driven with httpx and the CLI.
+"""End-to-end: the addon inside a real mitmdump, driven with httpx2 and the CLI.
 
 mitmdump is the plainest frontend; the tui and mitmweb tests reuse the same
 addon and only differ in what surrounds it.
@@ -415,7 +415,7 @@ def test_ipv6_peer_flow_show(tmp_path: Path) -> None:
         process.wait_for_socket(socket_path)
         with OriginServer(host="::1") as origin:
             assert origin.url.startswith("http://[::1]:")
-            # httpx drops the brackets around IPv6 literals in the absolute-form
+            # httpx2 drops the brackets around IPv6 literals in the absolute-form
             # request line it sends to a proxy; a hand-written spec-correct one does not.
             assert driver.raw_proxy_get(origin.url, process.proxy_port) == 200
 

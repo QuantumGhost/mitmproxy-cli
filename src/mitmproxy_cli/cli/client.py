@@ -1,13 +1,13 @@
 """HTTP client for the agent API.
 
-httpx speaks HTTP over Unix sockets natively, which is the default transport.
+httpx2 speaks HTTP over Unix sockets natively, which is the default transport.
 """
 
 from __future__ import annotations
 
 from typing import TypeVar
 
-import httpx
+import httpx2
 from pydantic import ValidationError
 
 from mitmproxy_cli import __version__
@@ -57,14 +57,14 @@ class ApiClient:
             headers["Authorization"] = f"Bearer {TOKEN_SCHEME}{token}"
         if isinstance(address, UnixAddress):
             # The host part is ignored for Unix sockets but has to be a valid URL.
-            self._client = httpx.Client(
-                transport=httpx.HTTPTransport(uds=str(address.path)),
+            self._client = httpx2.Client(
+                transport=httpx2.HTTPTransport(uds=str(address.path)),
                 base_url="http://mitmproxy",
                 timeout=timeout,
                 headers=headers,
             )
         elif isinstance(address, HttpAddress):
-            self._client = httpx.Client(
+            self._client = httpx2.Client(
                 base_url=str(address),
                 timeout=timeout,
                 headers=headers,
@@ -106,7 +106,7 @@ class ApiClient:
         model: type[M],
         query: ApiModel | None = None,
         *,
-        response: httpx.Response | None = None,
+        response: httpx2.Response | None = None,
         read_timeout: float = 0.0,
     ) -> M:
         if response is None:
@@ -118,23 +118,23 @@ class ApiClient:
 
     def _get(
         self, path: str, query: ApiModel | None = None, *, read_timeout: float = 0.0
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         params = (
             list(query.model_dump(mode="json", exclude_defaults=True).items())
             if query is not None
             else None
         )
-        timeout = httpx.Timeout(self._timeout, read=self._timeout + read_timeout)
+        timeout = httpx2.Timeout(self._timeout, read=self._timeout + read_timeout)
         try:
             response = self._client.get(path, params=params, timeout=timeout)
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise CliError(
                 f"the agent API at {self._description} did not answer within "
                 f"{timeout.read:g} seconds",
                 ExitCode.TIMEOUT,
                 "timeout",
             ) from exc
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             raise CliError(
                 f"cannot reach the agent API at {self._description}: {exc}. "
                 "Is mitmproxy running with the mitmproxy-cli addon loaded?",
@@ -144,7 +144,7 @@ class ApiClient:
         self._check(response)
         return response
 
-    def _check(self, response: httpx.Response) -> None:
+    def _check(self, response: httpx2.Response) -> None:
         version = response.headers.get(endpoints.VERSION_HEADER)
         if version != endpoints.API_VERSION:
             raise self._unexpected(

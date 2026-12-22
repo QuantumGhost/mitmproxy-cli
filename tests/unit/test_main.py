@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import httpx
+import httpx2
 from mitmproxy import http
 from mitmproxy.test import tflow
 import pytest
@@ -393,17 +393,17 @@ def test_unexpected_api_responses_are_reported(api: ApiHarness) -> None:
     from mitmproxy_cli.models import StatusView
 
     with ApiClient(api.address) as client:
-        no_version = httpx.Response(200, json={"ok": True})
+        no_version = httpx2.Response(200, json={"ok": True})
         with pytest.raises(CliError, match="unsupported API version"):
             client._check(no_version)
 
-        error_body = httpx.Response(
+        error_body = httpx2.Response(
             500, headers={VERSION_HEADER: "1"}, content=b"<html>oops</html>"
         )
         with pytest.raises(CliError, match="unexpected body"):
             client._check(error_body)
 
-        wrong_schema = httpx.Response(200, headers={VERSION_HEADER: "1"}, json={"nonsense": True})
+        wrong_schema = httpx2.Response(200, headers={VERSION_HEADER: "1"}, json={"nonsense": True})
         with pytest.raises(CliError, match="unexpected response body"):
             client._model("/api/v1/status", StatusView, response=wrong_schema)
 

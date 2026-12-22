@@ -9,7 +9,7 @@ import os
 import threading
 import time
 
-import httpx
+import httpx2
 from mitmproxy import http
 from mitmproxy.test import tflow
 import mitmproxy.version
@@ -52,10 +52,10 @@ def client(api: ApiHarness) -> Iterator[ApiClient]:
 
 
 @pytest.fixture
-def raw(api: ApiHarness) -> Iterator[httpx.Client]:
+def raw(api: ApiHarness) -> Iterator[httpx2.Client]:
     """An untyped client, for checking status codes and headers."""
-    with httpx.Client(
-        transport=httpx.HTTPTransport(uds=unix_socket_path(api.address)),
+    with httpx2.Client(
+        transport=httpx2.HTTPTransport(uds=unix_socket_path(api.address)),
         base_url="http://mitmproxy",
         timeout=10,
     ) as client:
@@ -85,7 +85,7 @@ def gzipped_flow() -> http.HTTPFlow:
     return tflow.tflow(resp=response)
 
 
-def error_code(response: httpx.Response) -> str:
+def error_code(response: httpx2.Response) -> str:
     return str(response.json()["error"]["code"])
 
 
@@ -170,7 +170,7 @@ def test_list_flows_wait_gives_up(api: ApiHarness, client: ApiClient) -> None:
     assert time.monotonic() - started >= 0.3
 
 
-def test_list_flows_rejects_bad_parameters(raw: httpx.Client) -> None:
+def test_list_flows_rejects_bad_parameters(raw: httpx2.Client) -> None:
     invalid_filter = raw.get(FLOWS_PATH, params={"filter": "~m"})
     assert invalid_filter.status_code == 400
     assert error_code(invalid_filter) == ErrorCode.INVALID_FILTER
@@ -243,21 +243,21 @@ def test_get_flow_body_formats_and_truncation(api: ApiHarness, client: ApiClient
     assert as_text.body.encoding is BodyEncoding.TEXT
 
 
-def test_get_flow_rejects_bad_parameters(raw: httpx.Client) -> None:
+def test_get_flow_rejects_bad_parameters(raw: httpx2.Client) -> None:
     response = raw.get(flow_path("missing"), params={"body": "rot13"})
     assert response.status_code == 400
     assert error_code(response) == ErrorCode.INVALID_PARAMETER
     assert raw.get(flow_path("missing"), params={"max_body_bytes": "-1"}).status_code == 400
 
 
-def test_get_flow_not_found(raw: httpx.Client) -> None:
+def test_get_flow_not_found(raw: httpx2.Client) -> None:
     response = raw.get(flow_path("00000000-0000-0000-0000-000000000000"))
     assert response.status_code == 404
     assert error_code(response) == ErrorCode.NOT_FOUND
     assert response.json()["error"]["flow_id"] == "00000000-0000-0000-0000-000000000000"
 
 
-def test_body_endpoints(api: ApiHarness, raw: httpx.Client) -> None:
+def test_body_endpoints(api: ApiHarness, raw: httpx2.Client) -> None:
     f = post_flow()
     api.source.flows.append(f)
 
@@ -282,7 +282,7 @@ def test_body_endpoints(api: ApiHarness, raw: httpx.Client) -> None:
     assert raw.get(response_body_path(f.id), params={"format": "nope"}).status_code == 400
 
 
-def test_body_endpoint_raw_keeps_content_encoding(api: ApiHarness, raw: httpx.Client) -> None:
+def test_body_endpoint_raw_keeps_content_encoding(api: ApiHarness, raw: httpx2.Client) -> None:
     f = gzipped_flow()
     api.source.flows.append(f)
 
@@ -295,7 +295,7 @@ def test_body_endpoint_raw_keeps_content_encoding(api: ApiHarness, raw: httpx.Cl
     assert "x-body-content-encoding" not in decoded.headers
 
 
-def test_body_endpoint_failures(api: ApiHarness, raw: httpx.Client) -> None:
+def test_body_endpoint_failures(api: ApiHarness, raw: httpx2.Client) -> None:
     pending = tflow.tflow()
     streamed = tflow.tflow(resp=True)
     assert streamed.response is not None
@@ -330,7 +330,7 @@ def test_schema_endpoint(client: ApiClient) -> None:
     ]
 
 
-def test_unknown_endpoints_answer_json(raw: httpx.Client) -> None:
+def test_unknown_endpoints_answer_json(raw: httpx2.Client) -> None:
     for response in (raw.get("/api/v1/nope"), raw.post(FLOWS_PATH), raw.get("/")):
         assert response.status_code == 404
         assert response.headers["content-type"] == "application/json"
@@ -338,13 +338,13 @@ def test_unknown_endpoints_answer_json(raw: httpx.Client) -> None:
     assert "GET /api/v1/nope" in raw.get("/api/v1/nope").json()["error"]["message"]
 
 
-def test_every_response_carries_the_api_version(raw: httpx.Client) -> None:
+def test_every_response_carries_the_api_version(raw: httpx2.Client) -> None:
     assert raw.get(STATUS_PATH).headers[VERSION_HEADER] == API_VERSION
     assert raw.get("/api/v1/nope").headers[VERSION_HEADER] == API_VERSION
     assert raw.get(STATUS_PATH).headers["content-type"] == "application/json"
 
 
-def test_flow_store_unavailable(api: ApiHarness, raw: httpx.Client) -> None:
+def test_flow_store_unavailable(api: ApiHarness, raw: httpx2.Client) -> None:
     api.context.flows = lambda: None
     for path in (FLOWS_PATH, flow_path("x"), request_body_path("x")):
         response = raw.get(path)
@@ -353,7 +353,7 @@ def test_flow_store_unavailable(api: ApiHarness, raw: httpx.Client) -> None:
     assert raw.get(STATUS_PATH).status_code == 200
 
 
-def test_internal_errors_are_not_leaked(api: ApiHarness, raw: httpx.Client) -> None:
+def test_internal_errors_are_not_leaked(api: ApiHarness, raw: httpx2.Client) -> None:
     def broken() -> None:
         raise RuntimeError("secret detail")
 

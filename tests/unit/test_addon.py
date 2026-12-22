@@ -9,7 +9,7 @@ import socket
 from types import SimpleNamespace
 from typing import cast
 
-import httpx
+import httpx2
 from mitmproxy import ctx
 from mitmproxy import exceptions
 from mitmproxy import options
@@ -45,10 +45,10 @@ def server_address(addon: AgentApiAddon) -> ApiAddress | None:
     return addon._context.address
 
 
-async def get_status(path: Path, token: str | None = None) -> httpx.Response:
-    transport = httpx.AsyncHTTPTransport(uds=str(path))
+async def get_status(path: Path, token: str | None = None) -> httpx2.Response:
+    transport = httpx2.AsyncHTTPTransport(uds=str(path))
     headers = {"Authorization": f"Bearer mitmproxy-{token}"} if token is not None else None
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         transport=transport, base_url="http://mitmproxy", headers=headers
     ) as client:
         return await client.get("/api/v1/status")

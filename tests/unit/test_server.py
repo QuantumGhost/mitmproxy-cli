@@ -7,7 +7,7 @@ import socket
 import stat
 
 from aiohttp import web
-import httpx
+import httpx2
 import pytest
 
 from mitmproxy_cli.addressing import ApiAddress
@@ -120,8 +120,8 @@ def test_serve_unix_socket(tmp_path: Path) -> None:
         server = ApiServer(make_app())
         server.bind(UnixAddress(path))
         await server.serve()
-        transport = httpx.AsyncHTTPTransport(uds=str(path))
-        async with httpx.AsyncClient(transport=transport, base_url="http://mitmproxy") as client:
+        transport = httpx2.AsyncHTTPTransport(uds=str(path))
+        async with httpx2.AsyncClient(transport=transport, base_url="http://mitmproxy") as client:
             response = await client.get("/ping")
         assert response.status_code == 200
         assert response.text == "pong"
@@ -185,7 +185,7 @@ def test_serve_tcp() -> None:
         assert isinstance(bound, HttpAddress)
         assert bound.port != 0
         await server.serve()
-        async with httpx.AsyncClient(base_url=f"http://localhost:{bound.port}") as client:
+        async with httpx2.AsyncClient(base_url=f"http://localhost:{bound.port}") as client:
             assert (await client.get("/ping")).text == "pong"
         server.stop()
 

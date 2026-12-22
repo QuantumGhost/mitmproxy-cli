@@ -9,7 +9,7 @@ For a user-oriented overview and quick start, see [README.md](README.md).
 `mitmproxy-cli` splits traffic capture and inspection into two cooperating pieces:
 
 1. **The mitmproxy addon (`src/mitmproxy_cli/api/`)**: Loaded into `mitmproxy`, `mitmweb`, or `mitmdump` via `-s src/mitmproxy_cli/addon.py`. It hosts an embedded, read-only `aiohttp` HTTP API on mitmproxy's own `asyncio` event loop.
-2. **The CLI (`src/mitmproxy_cli/cli/`)**: A standalone Click-based command line tool (`mitmproxy-cli`) that talks to the addon over a Unix domain socket (default) or HTTP using `httpx`, formatting results as JSON (default) or compact text.
+2. **The CLI (`src/mitmproxy_cli/cli/`)**: A standalone Click-based command line tool (`mitmproxy-cli`) that talks to the addon over a Unix domain socket (default) or HTTP using `httpx2`, formatting results as JSON (default) or compact text.
 
 Because the API handlers run inside mitmproxy's event loop, they read directly from mitmproxy's flow store without cross-thread locking and must never block.
 
@@ -17,7 +17,7 @@ Because the API handlers run inside mitmproxy's event loop, they read directly f
 
 - `src/mitmproxy_cli/addon.py` — Entry point script passed to `mitmproxy -s`.
 - `src/mitmproxy_cli/api/` — Addon lifecycle and options (`addon.py`), socket binding and `aiohttp` server (`server.py`), routes and middleware (`app.py`, `errors.py`), flow serialization (`flows.py`), body encoding and charset detection (`bodies.py`), flow store adapter (`store.py`), self-describing API schema (`schema.py`).
-- `src/mitmproxy_cli/cli/` — Click commands (`main.py`), `httpx` transport client (`client.py`), Click-derived command manifest (`manifest.py`), JSON/text renderers (`render.py`), exit codes and error mapping (`errors.py`).
+- `src/mitmproxy_cli/cli/` — Click commands (`main.py`), `httpx2` transport client (`client.py`), Click-derived command manifest (`manifest.py`), JSON/text renderers (`render.py`), exit codes and error mapping (`errors.py`).
 - `src/mitmproxy_cli/addressing.py` — Shared address parsing and default socket path resolution.
 - `src/mitmproxy_cli/endpoints.py` — Shared URL paths, API version, and header constants.
 - `src/mitmproxy_cli/models.py` — Shared Pydantic request/response and CLI output models.
@@ -153,7 +153,7 @@ uv run pytest --cov         # unit + integration tests (enforces >= 90% coverage
 uv run pytest tests/unit -q # fast unit tests only
 ```
 
-Integration tests (`@pytest.mark.integration`) spawn real `mitmdump`, `mitmweb`, and `mitmproxy` (TUI attached to a PTY) processes using temporary config directories, drive HTTP and HTTPS traffic with `httpx` trusting each temporary CA (`<confdir>/mitmproxy-ca-cert.pem`), and query the addon through `mitmproxy-cli`. `openssl` must be on `PATH` to generate self-signed certificates for the local HTTPS test origin.
+Integration tests (`@pytest.mark.integration`) spawn real `mitmdump`, `mitmweb`, and `mitmproxy` (TUI attached to a PTY) processes using temporary config directories, drive HTTP and HTTPS traffic with `httpx2` trusting each temporary CA (`<confdir>/mitmproxy-ca-cert.pem`), and query the addon through `mitmproxy-cli`. `openssl` must be on `PATH` to generate self-signed certificates for the local HTTPS test origin.
 
 To manually send an HTTPS request through a local mitmproxy instance using its generated CA:
 

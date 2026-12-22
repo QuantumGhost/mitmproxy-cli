@@ -6,7 +6,7 @@ import io
 import json
 import sys
 
-import httpx
+import httpx2
 import pytest
 
 from mitmproxy_cli.cli.errors import ExitCode
@@ -43,9 +43,9 @@ def guarded(api: ApiHarness) -> ApiHarness:
     return api
 
 
-def raw(api: ApiHarness) -> httpx.Client:
-    return httpx.Client(
-        transport=httpx.HTTPTransport(uds=unix_socket_path(api.address)),
+def raw(api: ApiHarness) -> httpx2.Client:
+    return httpx2.Client(
+        transport=httpx2.HTTPTransport(uds=unix_socket_path(api.address)),
         base_url="http://mitmproxy",
         timeout=10,
     )

@@ -37,7 +37,7 @@ user explicitly requests.
   typing; the pyrefly config in `pyproject.toml` errors on implicit and
   explicit `Any` (see the notes there on upstream-untyped mitmproxy members).
 - Prefer mature third-party libraries over hand-rolling (e.g. charset detection
-  via `charset-normalizer`, HTTP client via `httpx`).
+  via `charset-normalizer`, HTTP client via `httpx2`).
 - Command entry points parse arguments, validate inputs, and present results.
   Keep independently testable logic separate from mitmproxy startup, event
   callbacks, and shutdown. Handle cleanup of sockets, processes, and temporary
