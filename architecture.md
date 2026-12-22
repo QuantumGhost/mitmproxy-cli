@@ -155,6 +155,8 @@ uv run pytest tests/unit -q # fast unit tests only
 
 Integration tests (`@pytest.mark.integration`) spawn real `mitmdump`, `mitmweb`, and `mitmproxy` (TUI attached to a PTY) processes using temporary config directories, drive HTTP and HTTPS traffic with `httpx2` trusting each temporary CA (`<confdir>/mitmproxy-ca-cert.pem`), and query the addon through `mitmproxy-cli`. `openssl` must be on `PATH` to generate self-signed certificates for the local HTTPS test origin.
 
+See [testing.md](testing.md) for the full test conventions and the independent fresh-context Agent Experience (AX/UX) evaluation protocol.
+
 To manually send an HTTPS request through a local mitmproxy instance using its generated CA:
 
 ```bash

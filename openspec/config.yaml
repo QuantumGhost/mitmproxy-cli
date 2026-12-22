@@ -1,32 +1,22 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
-
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+# Project constraints that guide every OpenSpec artifact and workflow.
+context: |
+  - Frontends: the mitmproxy addon must work across `mitmproxy` (TUI), `mitmweb`,
+    and `mitmdump` using only public mitmproxy addon APIs.
+  - Typing & data modeling: strict static typing enforced by `pyrefly` (no
+    implicit or explicit `Any`/`object` escape hatches except documented untyped
+    upstream mitmproxy boundaries). Model internal structures with `dataclass`es
+    and wire-crossing request/response/CLI payloads with Pydantic models; avoid
+    `dict` as a general-purpose data structure.
+  - Dependencies: prefer mature third-party libraries over hand-rolling standard
+    functionality (e.g., charset detection, HTTP clients, protocol SDKs).
+  - Agent UX & context safety: all interfaces must work non-interactively, be
+    machine-discoverable, and protect the caller's context window (bound large
+    bodies and message streams; never dump raw binary bytes into JSON or default
+    listings).
+  - Verification gate: changes must pass `uv run ruff check`, `uv run pyrefly check`,
+    and `uv run pytest --cov` (>= 90% total coverage), including integration tests
+    against real mitmproxy frontends over both HTTP and HTTPS using temporary
+    config directories and their generated CA. See `testing.md` for the full
+    verification and independent fresh-context agent UX evaluation protocol.

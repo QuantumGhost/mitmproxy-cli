@@ -123,4 +123,4 @@ mitmproxy-cli flows list
 
 ## Architecture and technical reference
 
-For how the addon and CLI work under the hood — including transport and token security, body encoding and truncation rules, HTTP API endpoints, exit codes, and development/testing instructions — see [architecture.md](architecture.md).
+For how the addon and CLI work under the hood — including transport and token security, body encoding and truncation rules, HTTP API endpoints, and exit codes — see [architecture.md](architecture.md). For automated verification and independent agent UX evaluation guidelines, see [testing.md](testing.md).

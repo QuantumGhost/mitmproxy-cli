@@ -94,4 +94,5 @@ uv run pytest --cov     # fails below 90% total coverage
   must be independent and release processes, sockets, and temp dirs when they
   finish.
 - When adding behavior, add the test next to the feature it covers and keep the
-  coverage gate green.
+  coverage gate green. See [testing.md](testing.md) for full integration test
+  conventions and the independent agent UX evaluation workflow.

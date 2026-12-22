@@ -10,7 +10,7 @@ for AI agents, and the transport, endpoint, and error contract that the
 
 ### Requirement: Addon activation
 
-The addon shall load through mitmproxy's `-s` script mechanism and shall work
+The addon SHALL load through mitmproxy's `-s` script mechanism and SHALL work
 unchanged in the `mitmproxy` (tui), `mitmweb`, and `mitmdump` frontends by
 using only public addon APIs and the shared `View` flow store.
 
@@ -27,17 +27,12 @@ using only public addon APIs and the shared `View` flow store.
 
 ### Requirement: Transport address configuration
 
-The addon shall expose a single `agent_api` option (string) that selects the
-transport:
-
-- `unix://<path>` (default `$XDG_RUNTIME_DIR/mitmproxy.sock`) — a unix socket
-  created with owner-only permissions;
-- `http://[host][:port]` — HTTP over TCP, defaulting to `localhost:18765` when
-  host or port are omitted;
-- `off` — disable the API.
-
-An invalid value shall fail mitmproxy startup with an `OptionsError` naming the
-option.
+The addon SHALL expose a single `agent_api` option (string) selecting
+`unix://<path>` (default `$XDG_RUNTIME_DIR/mitmproxy.sock`, falling back to
+`<tempdir>/mitmproxy-<uid>/mitmproxy.sock` in a private `0700` directory;
+socket created `0600`), `http://[host][:port]` (defaulting to
+`localhost:18765`), or `off`. Invalid values SHALL fail startup with an
+`OptionsError` naming the option.
 
 #### Scenario: Default unix socket
 
@@ -53,18 +48,9 @@ option.
 
 ### Requirement: HTTP endpoints
 
-The API shall serve under the `/api/v1` prefix and shall provide:
-
-- `GET /status` — API address, proxy listen addresses, flow count, active UI
-  filter;
-- `GET /flows` — filtered, paginated, ordered flow list with optional
-  `--wait` polling for the first match;
-- `GET /flows/{id}` — full flow detail including request, response, timings,
-  and capped message lists;
-- `GET /flows/{id}/request|response/body` — raw body bytes with format control;
-- `GET /schema` — a self-describing machine-readable schema of the API.
-
-Every response shall carry an API version header, and errors shall be JSON
+The API SHALL serve under `/api/v1` with `GET /status`, `GET /flows`,
+`GET /flows/{id}`, `GET /flows/{id}/request|response/body`, and `GET /schema`.
+Every response SHALL carry an API version header, and errors SHALL return JSON
 bodies with a stable error code.
 
 #### Scenario: Unknown flow id
@@ -80,12 +66,18 @@ bodies with a stable error code.
 - **THEN** the API rejects the request with an error that identifies the
   expression
 
+#### Scenario: Self-describing API schema
+
+- **WHEN** a client calls `GET /api/v1/schema`
+- **THEN** the API returns a machine-readable schema listing every endpoint and
+  its query parameters
+
 ### Requirement: Flow listing controls
 
-`GET /flows` shall accept a mitmproxy filter expression (the same dialect the
+`GET /flows` SHALL accept a mitmproxy filter expression (the same dialect the
 mitmproxy UIs use), `order` (default ascending by creation time),
-`offset`/`limit` pagination, a wait timeout, a body size cap, and a body
-inclusion format. Defaults shall not inline body bytes into the list.
+`offset`/`limit` pagination, and a wait timeout. Defaults SHALL not inline body
+bytes into the list.
 
 #### Scenario: Waiting for the first matching flow
 
@@ -96,9 +88,9 @@ inclusion format. Defaults shall not inline body bytes into the list.
 
 ### Requirement: Message list cap
 
-Flow detail shall include at most `max_messages` (default 200) newest
+Flow detail SHALL include at most `max_messages` (default 200) newest
 WebSocket/TCP/UDP messages, preserving original message indexes, plus a
-`messages_truncated` flag and the total count. `max_messages=0` shall return
+`messages_truncated` flag and the total count. `max_messages=0` SHALL return
 no messages on every flow kind.
 
 #### Scenario: Capping a long TCP stream
@@ -107,9 +99,37 @@ no messages on every flow kind.
 - **THEN** the detail contains the newest 5 messages with their original
   indexes, the total count of 700, and `messages_truncated: true`
 
+### Requirement: HTTP and HTTPS traffic inspection
+
+The addon SHALL capture and expose both plain HTTP and TLS-intercepted HTTPS
+flows (requests, responses, headers, timings, connection metadata, and bodies)
+consistently across `mitmproxy` (tui), `mitmweb`, and `mitmdump`.
+
+#### Scenario: Inspecting a captured HTTPS flow
+
+- **WHEN** a client sends an HTTPS request through mitmproxy trusting its
+  temporary CA and the agent queries `GET /api/v1/flows` and
+  `GET /api/v1/flows/{id}`
+- **THEN** the decrypted HTTPS request and response metadata, headers, and body
+  are returned in the same structured shape as plain HTTP flows
+
+### Requirement: Body encoding, charset detection, and truncation
+
+Embedded bodies in flow details SHALL distinguish textual and binary payloads
+using media types and third-party charset detection, decode text bodies into
+UTF-8, encode binary bodies safely (or omit them when `body=none`), and enforce
+`max_body_bytes` truncation while reporting `available`, `size`,
+`content_type`, `encoding`, `binary`, and `truncated` metadata.
+
+#### Scenario: Large binary body is truncated safely
+
+- **WHEN** a flow has a binary response larger than `max_body_bytes`
+- **THEN** the embedded body is safely encoded up to the byte cap, `binary` and
+  `truncated` are both `true`, and `size` reports the full original byte length
+
 ### Requirement: Address formatting robustness
 
-The API shall format proxy listen addresses and peer addresses that are either
+The API SHALL format proxy listen addresses and peer addresses that are either
 2-tuples or IPv6 4-tuples without raising, under default (wildcard) listening
 as well as IPv6 peers.
 

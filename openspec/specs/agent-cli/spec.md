@@ -10,7 +10,7 @@ can consume mitmproxy flows without flooding its context.
 
 ### Requirement: Command set
 
-`mitmproxy-cli` shall provide the commands `status`, `flows list`, `flow show`,
+`mitmproxy-cli` SHALL provide the commands `status`, `flows list`, `flow show`,
 `flow body`, `commands`, and `schema`, each runnable non-interactively, with
 `COMMAND --help` documenting arguments, defaults, and examples.
 
@@ -21,11 +21,18 @@ can consume mitmproxy flows without flooding its context.
   from the list
 - **THEN** both commands succeed and print the flow data
 
+#### Scenario: Inspecting captured HTTPS traffic
+
+- **WHEN** an HTTPS request passes through mitmproxy and the agent inspects it
+  with `mitmproxy-cli flows list` and `mitmproxy-cli flow show <id>`
+- **THEN** both commands return the decrypted request and response metadata and
+  body in structured form
+
 ### Requirement: Output contract
 
-Results shall go to `stdout` as JSON by default; `--output text` renders a
-compact human/agent-readable view. Diagnostics shall go to `stderr`. Parser
-usage errors shall exit 2 with click's plain text; application failures shall
+Results SHALL go to `stdout` as JSON by default; `--output text` renders a
+compact human/agent-readable view. Diagnostics SHALL go to `stderr`. Parser
+usage errors SHALL exit 2 with click's plain text; application failures SHALL
 exit with defined nonzero codes described in the `commands` manifest.
 
 #### Scenario: Unreachable API
@@ -37,10 +44,10 @@ exit with defined nonzero codes described in the `commands` manifest.
 
 ### Requirement: Self-discovery
 
-`mitmproxy-cli commands` shall print a machine-readable manifest of every
+`mitmproxy-cli commands` SHALL print a machine-readable manifest of every
 command (arguments, options, defaults, exit codes) derived from the click
-definitions, and `schema` shall expose the API's machine-readable schema. The
-manifest shall not drift from the real interface because it is generated from
+definitions, and `schema` SHALL expose the API's machine-readable schema. The
+manifest SHALL not drift from the real interface because it is generated from
 the same source.
 
 #### Scenario: Manifest lists a new command
@@ -51,9 +58,9 @@ the same source.
 
 ### Requirement: Connection configuration
 
-The CLI shall accept `--socket` (unix socket path) and `--url` (HTTP base
+The CLI SHALL accept `--socket` (unix socket path) and `--url` (HTTP base
 URL), also settable through `MITMPROXY_CLI_SOCKET` / `MITMPROXY_CLI_URL`, with
-a `--timeout`. Combining both, including via the environment variable, shall
+a `--timeout`. Combining both, including via the environment variable, SHALL
 fail with a diagnostic naming the conflicting sources.
 
 #### Scenario: Environment conflict
@@ -64,11 +71,12 @@ fail with a diagnostic naming the conflicting sources.
 
 ### Requirement: Binary-safe body handling
 
-Body data shall be inlined in JSON output only under an explicit format
-(`auto`, `text`, `base64`, `hex`, `none`) with `size`, `binary`, and
-`truncated` metadata; `flow body` shall write raw bytes with format control
-(`raw` preserves Content-Encoding, `decoded` unwraps it, plus `text`,
-`base64`, `hex`).
+`flows list` SHALL omit inline body bytes, and `flow show` SHALL inline bodies
+only under an explicit format (`auto`, `text`, `base64`, `hex`, `none`) with
+`available`, `size`, `binary`, and `truncated` metadata; text mode SHALL
+summarize binary bodies with a placeholder. `flow body` SHALL export raw bytes
+on demand (`stdout` or `-O <file>`) in `decoded`, `raw`, `text`, `base64`, or
+`hex` format.
 
 #### Scenario: Binary response in JSON
 
@@ -77,6 +85,12 @@ Body data shall be inlined in JSON output only under an explicit format
 - **THEN** the JSON contains an encoded representation flagged as binary with
   its size rather than raw bytes
 
+#### Scenario: Binary response in text mode
+
+- **WHEN** a flow with a binary response body is shown with `--output text`
+- **THEN** the output renders a concise placeholder reporting that the body is
+  binary and its size rather than raw bytes
+
 #### Scenario: Exporting the raw body
 
 - **WHEN** the agent runs `mitmproxy-cli flow body <id> --part response`
@@ -84,8 +98,8 @@ Body data shall be inlined in JSON output only under an explicit format
 
 ### Requirement: Message list cap control
 
-`flow show` shall expose `--max-messages` (default 200; `0` returns none)
-matching the API contract, and text output shall state when messages were
+`flow show` SHALL expose `--max-messages` (default 200; `0` returns none)
+matching the API contract, and text output SHALL state when messages were
 truncated.
 
 #### Scenario: Zero messages requested
